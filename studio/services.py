@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from django.db import transaction
 from django.db.models import Count, Q
 
+from bookings.models import RESERVED_BOOKING_STATUSES
 from core import clock
 from core.errors import ApiError
 from studio.models import StudioClass
@@ -14,7 +15,17 @@ MAX_RANGE_DAYS = 62
 def with_counts(qs=None):
     qs = qs if qs is not None else StudioClass.objects.all()
     return qs.select_related("instructor").annotate(
-        booked_count=Count("bookings", filter=Q(bookings__status="booked"))
+        booked_count=Count(
+            "bookings", filter=Q(bookings__status__in=RESERVED_BOOKING_STATUSES), distinct=True
+        ),
+        offered_count=Count(
+            "waitlist_entries",
+            filter=Q(
+                waitlist_entries__status="waiting",
+                waitlist_entries__offer_expires_at__isnull=False,
+            ),
+            distinct=True,
+        ),
     )
 
 
@@ -66,13 +77,16 @@ def update_class(class_id: int, data: dict) -> StudioClass:
             raise ApiError(404, "NOT_FOUND", "Không tìm thấy lớp.")
         if c.status == StudioClass.Status.CANCELLED:
             raise ApiError(409, "CLASS_CANCELLED", "Lớp đã bị hủy.")
-        booked = c.bookings.filter(status="booked").count()
-        if "capacity" in data and data["capacity"] < booked:
+        booked = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
+        offered = c.waitlist_entries.filter(
+            status="waiting", offer_expires_at__isnull=False
+        ).count()
+        if "capacity" in data and data["capacity"] < booked + offered:
             raise ApiError(
                 422,
                 "VALIDATION_ERROR",
                 "Dữ liệu không hợp lệ.",
-                {"capacity": f"Đã có {booked} người đặt."},
+                {"capacity": f"Đã có {booked + offered} người đặt hoặc đang giữ chỗ."},
             )
         old_capacity = c.capacity
         for key, value in data.items():
@@ -90,7 +104,7 @@ def delete_class(class_id: int) -> None:
         c = StudioClass.objects.select_for_update().filter(pk=class_id).first()
         if c is None:
             raise ApiError(404, "NOT_FOUND", "Không tìm thấy lớp.")
-        if c.bookings.filter(status="booked").exists():
+        if c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).exists():
             raise ApiError(
                 409, "CLASS_HAS_BOOKINGS", "Lớp đã có người đặt, hãy hủy lớp thay vì xóa."
             )
@@ -102,3 +116,12 @@ def instructor_upcoming(instructor):
     qs = with_counts(StudioClass.objects.filter(instructor=instructor))
     qs = qs.filter(starts_at__gte=now - timedelta(minutes=240)).order_by("starts_at", "id")
     return [c for c in qs if c.ends_at > now]
+
+
+def instructor_attendance_visible(instructor):
+    now = clock.now()
+    qs = with_counts(StudioClass.objects.filter(instructor=instructor))
+    qs = qs.filter(starts_at__gte=now - timedelta(hours=24, minutes=240)).order_by(
+        "starts_at", "id"
+    )
+    return [c for c in qs if c.ends_at + timedelta(hours=24) > now]

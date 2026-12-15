@@ -59,10 +59,11 @@ No other libraries are used.
 - `python manage.py run_worker` calls `core.jobs.run_due_jobs()` every 30 s
   (`WORKER_INTERVAL_SECONDS`), refreshing DB connections between runs and stopping cleanly on
   SIGTERM. A failing job is logged and does not stop the others. `--once` runs a single pass.
-- Jobs: `billing.services.expire_checkouts`, `bookings.jobs.send_reminders` and
-  `bookings.jobs.close_started_waitlists`. All are idempotent, so the worker and
-  `/__test/jobs/run` may overlap safely. `ran` in the jobs/run
-  response counts the jobs that did work.
+- Jobs: `billing.services.expire_checkouts`, `bookings.jobs.send_reminders`,
+  `bookings.jobs.close_started_waitlists`, `bookings.jobs.expire_waitlist_offers`,
+  `bookings.jobs.mark_unmarked_attended` and `bookings.jobs.send_suspension_emails`.
+  All are idempotent, so the worker and `/__test/jobs/run` may overlap safely.
+  `ran` in the jobs/run response counts the jobs that did work.
 - Reminders go to booked members of scheduled classes starting within 24 h ± 5 min of now.
   Each booking is claimed with a conditional UPDATE of `reminder_sent_at` before sending, so it
   is reminded at most once; if SMTP fails the claim is released and the next run retries.
@@ -115,9 +116,12 @@ No other libraries are used.
 
 ## Bookings
 - Concurrency: booking and cancelling lock the class row (`SELECT ... FOR UPDATE`) first, then
-  the member's credit account row. Class cancellation locks the class, then accounts in user-id
-  order. This fixed order rules out deadlocks; a partial unique index also guarantees one active
-  booking per member and class.
+  the member's user row with `FOR NO KEY UPDATE`, then the member's credit account row. The
+  no-key user lock still serializes booking/no-show penalty operations but lets foreign-key
+  checks from payment transactions proceed, avoiding user/credit-account deadlocks. Class
+  cancellation locks the class, then users and accounts in user-id order. This fixed order
+  rules out deadlocks; a partial unique index also guarantees one active booking per member
+  and class.
 - Check order when booking: cancelled, started, already booked, full, then credits.
 - Cancelling an already cancelled booking -> 409 ALREADY_CANCELLED. A member may re-book after
   cancelling. `GET /api/me/bookings` is sorted by class start, newest first.
@@ -130,16 +134,20 @@ No other libraries are used.
 - Join checks in order: cancelled, started, already booked, already waitlisted, then not full.
   Credits are not checked or taken when joining.
 - Leaving a waiting entry gives 200; leaving any other state gives 409 NOT_WAITLISTED. Leaving
-  never triggers promotion.
-- Promotion runs inside the freeing transaction under the class row lock. Before touching any
-  balance it locks the waiting members' (and canceller's) credit accounts in ascending user-id
-  order, preserving the global lock order and avoiding cross-class deadlocks.
+  an ordinary waiting entry never triggers promotion. Leaving while holding an outstanding
+  offer releases that held spot and passes it on immediately.
+- Promotion runs inside the freeing transaction under the class row lock. Before checking
+  suspension or touching any balance it locks the waiting members' user rows in ascending
+  user-id order (the same mutex used by no-show penalties), then their credit accounts in the
+  same order, preserving the global lock order and avoiding cross-class deadlocks.
 - Members without enough credits keep their place and are skipped. They receive at most one
   insufficient-credit email per member per class, tracked by `credit_notice_sent_at`; the
   suppression survives leaving and rejoining. Started or cancelled classes are never promoted.
 - Buying credits does not trigger promotion. A spot left open can be booked directly by anyone,
-  and a successful direct booking closes that member's waiting entry. Cancelling a class closes
-  waiting entries without a waitlist email.
+  except while a waitlist offer is holding it; `spotsLeft` subtracts outstanding offers even
+  after their deadline until the expiry job rotates them. A successful direct booking closes
+  that member's waiting entry. Cancelling a class closes waiting entries without a waitlist
+  email.
 - The class-start closing job claims and releases entries exactly like booking reminders, so an
   SMTP failure is retried and a worker overlap cannot send twice.
 - `btn-join-waitlist` stays clickable when already waiting (the server answers with the error
@@ -148,3 +156,46 @@ No other libraries are used.
   entry under the class row lock so a postponed class keeps its line.
 - The insufficient-credit notice is marked inside the freeing transaction so concurrent freeings
   cannot duplicate it; if sending fails the marker is cleared, so the next freeing retries it.
+- At exactly 2 hours before start the offer flow is used; auto-booking applies only when the
+  spot frees more than 2 hours before start. An active offer is represented directly on the
+  waiting entry and expires exactly at `offeredAt + 30 minutes` (acceptance is active before
+  the deadline; the deadline instant itself is expired). The offer email includes `/me`, where the member can press
+  the accept action, and documents the authenticated API endpoint. Accepting is treated as a
+  booking action and returns 200 with the booking representation. The normal rule against
+  booking a started class still applies when the 30-minute window extends past the start time.
+- The expiry job closes an unanswered entry before looking for the next member. Rotation of an
+  existing offer (by expiry or by the holder leaving) always makes another offer, even if the
+  class was postponed beyond the 2-hour cutoff; the time-based offer/auto-book choice applies
+  only to newly freed spots. As with leaving, that member may join the same line again later,
+  but only at the back.
+
+## Cancellation, attendance and no-shows (F2)
+- The 24-hour and 2-hour refund boundaries are inclusive: exactly 24 hours before start is a
+  full refund; exactly 2 hours before start is a 50% refund rounded down. Anything under 2
+  hours refunds zero. Any partial or zero-refund member cancellation uses status
+  `late_cancelled`; only a full-refund member cancellation uses `cancelled`. The refund amount
+  is stored on the booking, and pre-F2 cancelled bookings are backfilled as fully refunded
+  because all pre-F2 cancellations were. The web confirmation carries the previewed amount as
+  an expectation checked inside the cancellation transaction; a lower authoritative refund
+  leaves the booking unchanged and redisplays the updated amount for reconfirmation. Direct API
+  cancellation does not use that expectation.
+- `attended` and `no_show` are terminal attendance states; once marked they cannot be changed.
+  They still count as occupied spots (a booking is not a cancellation), so capacity cannot be
+  re-sold in the pre-start part of the attendance window.
+- The attendance window includes its opening instant and excludes `endsAt + 24h`; at that instant
+  the automatic-attendance job owns the booking instead. Automatic marks have no marking user.
+- A no-show is counted at the time it was marked, using an inclusive 30-day lookback. The member
+  mutex is taken before the marking clock is read and is held through penalty calculation, so
+  reverse-scheduled concurrent marks cannot both miss the third strike. An active suspension is
+  not extended by further no-shows. After it expires or is lifted, a later no-show can start a
+  new suspension if the rolling count again reaches three.
+- `suspendedUntil` is a direct field of the JSON error object, alongside `code` and `message`.
+- Suspension mail is claimed before sending (like reminder and waitlist mail), so concurrent workers
+  cannot send it twice; if SMTP fails the marker is cleared and the job retries.
+- Suspended members may join a waitlist, but promotion and offers skip them while the suspension
+  is active. If a studio cancellation converts a pre-start no-show back into a cancelled booking,
+  the member's active suspension is recalculated under the same member lock: it is removed when
+  fewer than three no-shows in its original 30-day lookback remain; otherwise its original start
+  and end are preserved.
+  `DELETE /api/admin/members/{id}/suspension` returns `{"status":"ok"}`; unknown members and
+  members without a suspension row return 404.

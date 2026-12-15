@@ -8,7 +8,18 @@
   <div class="muted">{{ c.when }} · {{ c.obj.duration_minutes }} phút · {{ c.obj.booked_count }}/{{ c.obj.capacity }} học viên</div>
   {% if c.roster %}
   <table>
-    {% for m in c.roster %}<tr data-testid="roster-row"><td>{{ forloop.counter }}. {{ m.full_name }}</td><td class="muted">{{ m.email }}</td></tr>{% endfor %}
+    {% for m in c.roster %}<tr data-testid="roster-row">
+      <td>{{ forloop.counter }}. {{ m.user.full_name }}</td>
+      <td class="muted">{{ m.user.email }}</td>
+      <td>{% if m.obj.status == "attended" %}<span class="badge ok">Có mặt</span>{% elif m.obj.status == "no_show" %}<span class="badge cancelled">Vắng mặt</span>{% else %}<span class="badge">Đã đặt</span>{% endif %}</td>
+      <td>
+        <form class="actions" method="post" action="/instructor/classes/{{ c.obj.id }}/attendance">{% csrf_token %}
+          <input type="hidden" name="bookingId" value="{{ m.obj.id }}">
+          <button class="btn" type="submit" name="status" value="attended" data-testid="btn-mark-attended"{% if not c.attendance_open or m.obj.status != "booked" %} disabled{% endif %}>Có mặt</button>
+          <button class="btn danger" type="submit" name="status" value="no_show" data-testid="btn-mark-noshow"{% if not c.attendance_open or m.obj.status != "booked" %} disabled{% endif %}>Vắng mặt</button>
+        </form>
+      </td>
+    </tr>{% endfor %}
   </table>
   {% else %}<p class="muted">Chưa có học viên đặt chỗ.</p>{% endif %}
   {% if c.waitlist %}

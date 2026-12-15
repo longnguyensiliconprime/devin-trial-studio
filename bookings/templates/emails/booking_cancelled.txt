@@ -1,6 +1,6 @@
 Xin chào {{ user.full_name }},
 
 Bạn đã hủy đặt chỗ lớp {{ cls.title }} ({{ when }}).
-{{ booking.credits_paid }} buổi đã được hoàn lại vào tài khoản của bạn.
+{{ refund_note }}
 
 Studio

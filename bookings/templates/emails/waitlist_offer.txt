@@ -1,0 +1,9 @@
+Xin chào {{ user.full_name }},
+
+Có một chỗ trống trong lớp {{ cls.title }} ({{ when }}).
+Vui lòng xác nhận trong 30 phút, trước {{ expires }}.
+
+Xác nhận tại: {{ app_base_url }}/me
+API: POST {{ app_base_url }}/api/waitlist/{{ entry_id }}/accept
+
+Studio

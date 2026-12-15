@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Xác nhận hủy lớp{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="card">
+  <h1>Xác nhận hủy lớp</h1>
+  <p><strong>{{ booking.studio_class.title }}</strong></p>
+  <p class="muted">{{ when }} · {{ booking.studio_class.instructor.full_name }}</p>
+  <p data-testid="cancel-refund-preview">Hủy bây giờ bạn sẽ được hoàn <strong>{{ refund }}/{{ booking.credits_paid }} buổi</strong>.</p>
+  <form method="post" action="/me/bookings/{{ booking.id }}/cancel">{% csrf_token %}
+    <input type="hidden" name="expectedRefund" value="{{ refund }}">
+    <button class="btn danger" type="submit" data-testid="btn-confirm-cancel">Xác nhận hủy</button>
+    <a class="btn secondary" href="/me">Quay lại</a>
+  </form>
+</div>
+</div>
+{% endblock %}

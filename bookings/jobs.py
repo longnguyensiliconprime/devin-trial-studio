@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from django.db import transaction
 
-from bookings.models import Booking, WaitlistEntry
+from bookings import services, waitlist
+from bookings.models import Booking, MemberSuspension, WaitlistEntry
 from core import clock
 from core.emails import send_email
 from studio.models import StudioClass
@@ -93,3 +94,51 @@ def close_started_waitlists() -> int:
                 pk=entry_id, status=WaitlistEntry.Status.CLOSED
             ).update(status=WaitlistEntry.Status.WAITING, ended_at=None)
     return sent
+
+
+def mark_unmarked_attended() -> int:
+    now = clock.now()
+    candidates = list(
+        Booking.objects.filter(
+            status=Booking.Status.BOOKED,
+            studio_class__starts_at__lte=now - services.ATTENDANCE_AFTER_END,
+        )
+        .select_related("studio_class")
+        .order_by("id")
+    )
+    marked = 0
+    for booking in candidates:
+        if booking.studio_class.ends_at + services.ATTENDANCE_AFTER_END > now:
+            continue
+        marked += Booking.objects.filter(pk=booking.pk, status=Booking.Status.BOOKED).update(
+            status=Booking.Status.ATTENDED, attendance_marked_at=now
+        )
+    return marked
+
+
+def send_suspension_emails() -> int:
+    sent = 0
+    pending = MemberSuspension.objects.filter(email_sent_at__isnull=True).order_by("id")
+    for suspension in pending:
+        if services.deliver_suspension_email(suspension):
+            sent += 1
+    return sent
+
+
+def expire_waitlist_offers() -> int:
+    now = clock.now()
+    candidates = list(
+        WaitlistEntry.objects.filter(
+            status=WaitlistEntry.Status.WAITING, offer_expires_at__lte=now
+        )
+        .order_by("offer_expires_at", "id")
+        .values_list("id", flat=True)
+    )
+    expired = 0
+    for entry_id in candidates:
+        emails = waitlist.expire_offer(entry_id, now)
+        if emails is None:
+            continue
+        expired += 1
+        waitlist.send_all(emails)
+    return expired

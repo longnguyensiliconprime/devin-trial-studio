@@ -2,7 +2,7 @@
 
 Booking app for a small fitness/yoga studio: members buy credit packs and book classes,
 instructors see their rosters, the admin runs the schedule. UI in Vietnamese.
-Specification: [docs/spec/v1.md](docs/spec/v1.md). Decisions: [docs/decisions.md](docs/decisions.md).
+Specifications: [v1](docs/spec/v1.md), [F1](docs/spec/f1-waitlist.md), [F2](docs/spec/f2-policy.md). Decisions: [docs/decisions.md](docs/decisions.md).
 
 ## Run
 
@@ -50,10 +50,10 @@ API client ──JSON────▶ /api (DRF views, bearer tokens) ───�
   checkouts, FakePay, signed webhook, credit ledger), `bookings` (book/cancel, refunds).
 - Credits are only granted by the HMAC-signed FakePay webhook (`/fakepay/{id}` is a fake
   provider page that posts it). Capacity and balances are protected by row locks taken in a
-  fixed order (class, then credit account).
+  fixed order (class, then user, then credit account).
 - Business rules live in each app's `services.py`; API views and web views are thin wrappers
   around them.
 - Time always comes from `core.clock.now()`, which honours the `/__test/clock` override.
 - Background jobs are plain functions listed in `settings.BACKGROUND_JOBS` (checkout expiry,
-  24 h class reminders, waitlist closing when classes start). The `worker` service runs them
+  24 h class reminders, waitlist closing when classes start, waitlist-offer expiry, automatic attendance, suspension mail). The `worker` service runs them
   every 30 s with `python manage.py run_worker`; `/__test/jobs/run` runs them synchronously.

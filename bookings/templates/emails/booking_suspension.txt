@@ -1,0 +1,6 @@
+Xin chào {{ user.full_name }},
+
+Tài khoản của bạn đang tạm khóa đặt lớp trong 7 ngày vì đã vắng mặt 3 lần trong 30 ngày gần nhất.
+Bạn có thể đặt lớp trở lại từ {{ until }}.
+
+Studio

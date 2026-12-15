@@ -8,6 +8,9 @@ class Booking(models.Model):
     class Status(models.TextChoices):
         BOOKED = "booked"
         CANCELLED = "cancelled"
+        LATE_CANCELLED = "late_cancelled"
+        ATTENDED = "attended"
+        NO_SHOW = "no_show"
 
     class CancelReason(models.TextChoices):
         MEMBER = "member"
@@ -22,7 +25,16 @@ class Booking(models.Model):
     created_at = models.DateTimeField()
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=20, choices=CancelReason.choices, blank=True)
+    refunded_credits = models.PositiveIntegerField(default=0)
     reminder_sent_at = models.DateTimeField(null=True, blank=True)
+    attendance_marked_at = models.DateTimeField(null=True, blank=True)
+    attendance_marked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_marks",
+    )
 
     class Meta:
         constraints = [
@@ -35,6 +47,27 @@ class Booking(models.Model):
 
     def __str__(self):
         return f"Booking({self.user_id} -> {self.studio_class_id}, {self.status})"
+
+
+RESERVED_BOOKING_STATUSES = (
+    Booking.Status.BOOKED,
+    Booking.Status.ATTENDED,
+    Booking.Status.NO_SHOW,
+)
+
+
+class MemberSuspension(models.Model):
+    """The member's current booking suspension, keyed by user so starts are serialized."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="booking_suspension"
+    )
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(db_index=True)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"MemberSuspension({self.user_id} until {self.ends_at})"
 
 
 class WaitlistEntry(models.Model):
@@ -57,6 +90,9 @@ class WaitlistEntry(models.Model):
         Booking, on_delete=models.SET_NULL, null=True, blank=True, related_name="waitlist_entries"
     )
     credit_notice_sent_at = models.DateTimeField(null=True, blank=True)
+    offered_at = models.DateTimeField(null=True, blank=True)
+    offer_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    offer_expired_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from accounts.views import validated
 from bookings import services as booking_services
 from bookings import waitlist
-from bookings.models import Booking
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking
 from bookings.views import line_json
 from core import clock
 from core.errors import ApiError
@@ -80,7 +80,7 @@ def instructor_classes(request):
 def instructor_roster(request, class_id):
     c = _get_class(class_id, instructor=request.user)
     bookings = (
-        Booking.objects.filter(studio_class=c, status=Booking.Status.BOOKED)
+        Booking.objects.filter(studio_class=c, status__in=RESERVED_BOOKING_STATUSES)
         .select_related("user")
         .order_by("created_at", "id")
     )
@@ -94,6 +94,8 @@ def instructor_roster(request, class_id):
                     "fullName": b.user.full_name,
                     "email": b.user.email,
                     "bookedAt": clock.iso(b.created_at),
+                    "status": b.status,
+                    "attendanceMarkedAt": clock.iso(b.attendance_marked_at),
                 }
                 for b in bookings
             ],

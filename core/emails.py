@@ -19,6 +19,8 @@ SUBJECTS = {
     "waitlist_promoted": "Bạn đã có chỗ trong lớp",
     "waitlist_insufficient_credits": "Không đủ credit để nhận chỗ",
     "waitlist_closed": "Lớp đã bắt đầu, bạn chưa có chỗ",
+    "waitlist_offer": "Có chỗ trống — xác nhận trong 30 phút",
+    "booking_suspension": "Tài khoản tạm khóa đặt lớp",
 }
 
 

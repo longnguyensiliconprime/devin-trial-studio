@@ -16,7 +16,7 @@ from billing.models import CreditAccount, CreditPack, LedgerEntry
 from billing.views import PackSerializer
 from bookings import services as bookings
 from bookings import waitlist
-from bookings.models import Booking
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking
 from core import clock
 from core.errors import ApiError
 from studio import services as studio
@@ -97,7 +97,8 @@ def vnd(amount: int) -> str:
 def class_view(c, booked_ids=frozenset(), waitlist_positions=None) -> dict:
     now = clock.now()
     cancelled = c.status == StudioClass.Status.CANCELLED
-    spots = 0 if cancelled else max(c.capacity - c.booked_count, 0)
+    offered = getattr(c, "offered_count", 0) or 0
+    spots = 0 if cancelled else max(c.capacity - c.booked_count - offered, 0)
     return {
         "obj": c,
         "when": clock.format_vi(c.starts_at),
@@ -130,7 +131,9 @@ def classes_page(request):
     waitlist_positions = {}
     if request.user.is_authenticated and request.user.role == Role.MEMBER:
         booked_ids = set(
-            Booking.objects.filter(user=request.user, status=Booking.Status.BOOKED).values_list(
+            Booking.objects.filter(
+                user=request.user, status__in=RESERVED_BOOKING_STATUSES
+            ).values_list(
                 "studio_class_id", flat=True
             )
         )
@@ -194,6 +197,18 @@ def leave_class_waitlist(request, entry_id):
     return redirect("/me")
 
 
+@require_POST
+@role_required(Role.MEMBER)
+def accept_waitlist_offer(request, entry_id):
+    try:
+        booking = waitlist.accept(request.user, entry_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, f"Đã xác nhận chỗ trong lớp {booking.studio_class.title}.")
+    return redirect("/me")
+
+
 @role_required(Role.MEMBER)
 def me_page(request):
     account = CreditAccount.objects.filter(user=request.user).first()
@@ -215,7 +230,12 @@ def me_page(request):
         for p in CreditPack.objects.filter(is_active=True).order_by("price_vnd", "id")
     ]
     waiting = [
-        {"obj": e, "when": clock.format_vi(e.studio_class.starts_at), "position": e.position}
+        {
+            "obj": e,
+            "when": clock.format_vi(e.studio_class.starts_at),
+            "position": e.position,
+            "offer_active": bool(e.offer_expires_at and e.offer_expires_at > now),
+        }
         for e in waitlist.member_entries(request.user)
     ]
     ctx = {
@@ -239,18 +259,68 @@ def buy_pack(request, pack_id):
     return redirect(f"/fakepay/{checkout.id}")
 
 
+def cancel_confirmation_context(booking, now):
+    return {
+        "booking": booking,
+        "when": clock.format_vi(booking.studio_class.starts_at),
+        "refund": bookings.cancellation_refund(
+            booking.credits_paid, booking.studio_class.starts_at, now
+        ),
+    }
+
+
+def cancel_confirmation_booking(user, booking_id):
+    return (
+        Booking.objects.filter(pk=booking_id, user=user)
+        .select_related("studio_class", "studio_class__instructor")
+        .first()
+    )
+
+
+@role_required(Role.MEMBER)
+def confirm_cancel_my_booking(request, booking_id):
+    booking = cancel_confirmation_booking(request.user, booking_id)
+    now = clock.now()
+    if (
+        booking is None
+        or booking.status != Booking.Status.BOOKED
+        or booking.studio_class.starts_at <= now
+    ):
+        messages.error(request, "Không thể hủy lượt đặt này.")
+        return redirect("/me")
+    return render(request, "web/cancel_booking.html", cancel_confirmation_context(booking, now))
+
+
 @require_POST
 @role_required(Role.MEMBER)
 def cancel_my_booking(request, booking_id):
+    raw_expected = request.POST.get("expectedRefund")
     try:
-        booking = bookings.cancel_booking(request.user, booking_id)
+        expected_refund = int(raw_expected) if raw_expected is not None else None
+    except ValueError:
+        expected_refund = None
+    try:
+        booking = bookings.cancel_booking(
+            request.user, booking_id, expected_refund=expected_refund
+        )
     except ApiError as exc:
         messages.error(request, exc.message)
+        if exc.code == "REFUND_CHANGED":
+            booking = cancel_confirmation_booking(request.user, booking_id)
+            now = clock.now()
+            if booking is not None and booking.status == Booking.Status.BOOKED:
+                return render(
+                    request,
+                    "web/cancel_booking.html",
+                    cancel_confirmation_context(booking, now),
+                )
     else:
-        messages.success(
-            request,
-            f"Đã hủy đặt lớp {booking.studio_class.title}. Hoàn {booking.credits_paid} buổi.",
-        )
+        notice = booking.studio_class.starts_at - booking.cancelled_at
+        if booking.refunded_credits or notice >= bookings.PARTIAL_REFUND_NOTICE:
+            detail = f"Hoàn {booking.refunded_credits}/{booking.credits_paid} buổi."
+        else:
+            detail = "Hủy trong vòng 2 giờ nên không được hoàn buổi."
+        messages.success(request, f"Đã hủy đặt lớp {booking.studio_class.title}. {detail}")
     return redirect("/me")
 
 
@@ -376,17 +446,37 @@ def admin_toggle_pack(request, pack_id):
 @role_required(Role.INSTRUCTOR)
 def instructor_page(request):
     classes = []
-    for c in studio.instructor_upcoming(request.user):
+    for c in studio.instructor_attendance_visible(request.user):
         roster = (
-            Booking.objects.filter(studio_class=c, status=Booking.Status.BOOKED)
+            Booking.objects.filter(studio_class=c, status__in=RESERVED_BOOKING_STATUSES)
             .select_related("user")
             .order_by("user__full_name", "id")
         )
         classes.append(
             {
                 **class_view(c),
-                "roster": [b.user for b in roster],
+                "roster": [{"obj": b, "user": b.user} for b in roster],
                 "waitlist": waitlist.class_line(c),
+                "attendance_open": bookings.attendance_window_open(c, clock.now()),
             }
         )
     return render(request, "web/instructor.html", {"classes": classes})
+
+
+@require_POST
+@role_required(Role.INSTRUCTOR)
+def instructor_mark_attendance(request, class_id):
+    try:
+        booking_id = int(request.POST.get("bookingId", "0"))
+    except ValueError:
+        booking_id = 0
+    try:
+        booking = bookings.mark_attendance(
+            request.user, class_id, booking_id, request.POST.get("status", "")
+        )
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        label = "có mặt" if booking.status == Booking.Status.ATTENDED else "vắng mặt"
+        messages.success(request, f"Đã điểm danh {booking.user.full_name}: {label}.")
+    return redirect("/instructor")
