@@ -67,7 +67,7 @@ def _lock_checkout(checkout_id: str) -> Checkout | None:
     except ValueError:
         return None
     return (
-        Checkout.objects.select_for_update()
+        Checkout.objects.select_for_update(of=("self",))
         .select_related("user", "pack")
         .filter(pk=checkout_id)
         .first()

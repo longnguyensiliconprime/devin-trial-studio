@@ -87,7 +87,7 @@ def cancel_class(class_id: int) -> StudioClass:
         if c.starts_at <= now:
             raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu.")
         bookings = list(
-            Booking.objects.select_for_update()
+            Booking.objects.select_for_update(of=("self",))
             .select_related("user")
             .filter(studio_class=c, status=Booking.Status.BOOKED)
             .order_by("user_id")
