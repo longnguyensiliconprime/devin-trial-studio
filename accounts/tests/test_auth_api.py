@@ -160,3 +160,8 @@ def test_admin_endpoints_forbidden_for_other_roles(auth, api):
         resp = auth(role).get("/api/admin/instructors")
         assert resp.status_code == 403
         assert resp.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_plain_text_email_is_not_html_escaped(api):
+    assert register(api, fullName="Mai & O'Neil <3").status_code == 201
+    assert "Mai & O'Neil <3" in mail.outbox[0].body

@@ -2,8 +2,8 @@ import logging
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
-from django.template import TemplateDoesNotExist
-from django.template.loader import render_to_string
+from django.template import Context, TemplateDoesNotExist
+from django.template.loader import get_template, render_to_string
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,8 @@ def send_email(kind: str, to: str, context: dict, raise_errors: bool = False) ->
     so a mail outage never rolls back a committed business action.
     """
     ctx = {"app_base_url": settings.APP_BASE_URL, "subject": SUBJECTS[kind], **context}
-    text = render_to_string(f"emails/{kind}.txt", ctx)
+    # Plain text is never HTML-decoded by mail clients, so it must not be HTML-escaped.
+    text = get_template(f"emails/{kind}.txt").template.render(Context(ctx, autoescape=False))
     message = EmailMultiAlternatives(SUBJECTS[kind], text, settings.DEFAULT_FROM_EMAIL, [to])
     try:
         message.attach_alternative(render_to_string(f"emails/{kind}.html", ctx), "text/html")
