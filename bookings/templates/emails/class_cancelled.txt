@@ -1,0 +1,7 @@
+Xin chào {{ user.full_name }},
+
+Rất tiếc, lớp {{ cls.title }} ({{ when }}) đã bị hủy.
+{{ booking.credits_paid }} buổi đã được hoàn lại vào tài khoản của bạn.
+
+Xem các lớp khác tại {{ app_base_url }}/classes
+Studio

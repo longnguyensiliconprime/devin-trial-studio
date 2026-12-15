@@ -1,0 +1,11 @@
+Xin chào {{ user.full_name }},
+
+Cảm ơn bạn đã thanh toán. Biên nhận của bạn:
+
+Gói: {{ checkout.pack.name }}
+Số buổi: {{ checkout.credits }}
+Số tiền: {{ checkout.amount_vnd }} VND
+Mã giao dịch: {{ checkout.id }}
+Thời gian: {{ paid_at }}
+
+Studio

@@ -25,6 +25,9 @@ INSTALLED_APPS = [
     "rest_framework",
     "core",
     "accounts",
+    "studio",
+    "billing",
+    "bookings",
     "web",
 ]
 
@@ -103,6 +106,7 @@ ADMIN_EMAIL = env("ADMIN_EMAIL", "admin@studio.local")
 ADMIN_PASSWORD = env("ADMIN_PASSWORD", "admin-password-123")
 FAKEPAY_SECRET = env("FAKEPAY_SECRET", "dev-secret")
 TEST_HOOKS = env_bool("TEST_HOOKS", "0")
+FAKEPAY_WEBHOOK_URL = env("FAKEPAY_WEBHOOK_URL", "http://127.0.0.1:8080/api/payments/webhook")
 
 # Dotted paths of background job functions; each returns how many items it processed.
 BACKGROUND_JOBS: list[str] = []

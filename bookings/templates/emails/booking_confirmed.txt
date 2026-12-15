@@ -1,0 +1,12 @@
+Xin chào {{ user.full_name }},
+
+Bạn đã đặt chỗ thành công:
+
+Lớp: {{ cls.title }}
+Thời gian: {{ when }}
+Thời lượng: {{ cls.duration_minutes }} phút
+Giảng viên: {{ cls.instructor.full_name }}
+Số buổi đã trừ: {{ cls.credit_cost }}
+
+Bạn có thể hủy miễn phí trước giờ bắt đầu tại {{ app_base_url }}/me
+Studio

@@ -1,5 +1,6 @@
 from django.urls import include, path
 
+from billing.fakepay import pay_page
 from core import testhooks
 from core.views import healthz
 
@@ -9,6 +10,10 @@ urlpatterns = [
     path("__test/clock", testhooks.set_clock),
     path("__test/jobs/run", testhooks.run_jobs),
     path("api/", include("accounts.urls")),
+    path("api/", include("studio.urls")),
+    path("api/", include("billing.urls")),
+    path("api/", include("bookings.urls")),
+    path("fakepay/<uuid:checkout_id>", pay_page),
     path("", include("web.urls")),
 ]
 

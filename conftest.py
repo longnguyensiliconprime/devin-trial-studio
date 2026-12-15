@@ -53,3 +53,35 @@ def set_now(db):
         clock.set_override(value)
 
     return set_
+
+
+@pytest.fixture
+def make_class(make_user):
+    from datetime import timedelta
+
+    from core import clock
+    from studio.models import StudioClass
+
+    def make(**kwargs):
+        kwargs.setdefault("instructor", make_user("instructor"))
+        kwargs.setdefault("starts_at", clock.now() + timedelta(days=2))
+        kwargs.setdefault("title", "Yoga cơ bản")
+        kwargs.setdefault("duration_minutes", 60)
+        kwargs.setdefault("capacity", 10)
+        kwargs.setdefault("credit_cost", 1)
+        return StudioClass.objects.create(**kwargs)
+
+    return make
+
+
+@pytest.fixture
+def grant_credits(db):
+    from django.db import transaction
+
+    from billing import credits
+
+    def grant(user, amount):
+        with transaction.atomic():
+            credits.apply(user.id, amount, "purchase", "test")
+
+    return grant
