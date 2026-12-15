@@ -108,6 +108,9 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
     if not entries:
         return []
     accounts = credits.lock_accounts([*lock_user_ids, *(e.user_id for e in entries)])
+    now = clock.now()
+    if c.starts_at <= now:
+        return []
     free = c.capacity - c.bookings.filter(status=Booking.Status.BOOKED).count()
     emails = []
     for entry in entries:

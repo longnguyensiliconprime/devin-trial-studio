@@ -144,3 +144,5 @@ No other libraries are used.
   SMTP failure is retried and a worker overlap cannot send twice.
 - `btn-join-waitlist` stays clickable when already waiting (the server answers with the error
   toast) and is hidden when the member is booked.
+- Promotion re-reads the clock after taking the account locks; the closing job re-checks each
+  entry under the class row lock so a postponed class keeps its line.

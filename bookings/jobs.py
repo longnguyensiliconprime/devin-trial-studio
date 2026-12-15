@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from django.db import transaction
+
 from bookings.models import Booking, WaitlistEntry
 from core import clock
 from core.emails import send_email
@@ -43,26 +45,51 @@ def send_reminders() -> int:
 def close_started_waitlists() -> int:
     """Close waiting entries once their class has started, retrying after mail failures."""
     now = clock.now()
-    due = (
+    candidates = list(
         WaitlistEntry.objects.filter(
             status=WaitlistEntry.Status.WAITING, studio_class__starts_at__lte=now
         )
-        .select_related("user", "studio_class", "studio_class__instructor")
         .order_by("id")
+        .values_list("id", flat=True)
     )
     sent = 0
-    for entry in due:
-        claimed = WaitlistEntry.objects.filter(
-            pk=entry.pk, status=WaitlistEntry.Status.WAITING
-        ).update(status=WaitlistEntry.Status.CLOSED, ended_at=now)
-        if not claimed:
-            continue
-        c = entry.studio_class
+    for entry_id in candidates:
+        with transaction.atomic():
+            class_id = (
+                WaitlistEntry.objects.filter(pk=entry_id)
+                .values_list("studio_class_id", flat=True)
+                .first()
+            )
+            if class_id is None:
+                continue
+            c = (
+                StudioClass.objects.select_for_update(of=("self",))
+                .select_related("instructor")
+                .filter(pk=class_id)
+                .first()
+            )
+            entry = (
+                WaitlistEntry.objects.select_for_update(of=("self",))
+                .select_related("user")
+                .filter(pk=entry_id)
+                .first()
+            )
+            if (
+                c is None
+                or entry is None
+                or entry.status != WaitlistEntry.Status.WAITING
+                or c.status != StudioClass.Status.SCHEDULED
+                or c.starts_at > now
+            ):
+                continue
+            entry.status = WaitlistEntry.Status.CLOSED
+            entry.ended_at = now
+            entry.save(update_fields=["status", "ended_at"])
         ctx = {"user": entry.user, "cls": c, "when": clock.format_vi(c.starts_at)}
         if send_email("waitlist_closed", entry.user.email, ctx):
             sent += 1
         else:
-            WaitlistEntry.objects.filter(pk=entry.pk).update(
-                status=WaitlistEntry.Status.WAITING, ended_at=None
-            )
+            WaitlistEntry.objects.filter(
+                pk=entry_id, status=WaitlistEntry.Status.CLOSED
+            ).update(status=WaitlistEntry.Status.WAITING, ended_at=None)
     return sent

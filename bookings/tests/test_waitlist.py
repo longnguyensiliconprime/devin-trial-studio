@@ -12,6 +12,7 @@ from bookings.jobs import close_started_waitlists
 from bookings.models import Booking, WaitlistEntry
 from core import clock
 from core.errors import ApiError
+from studio.models import StudioClass
 
 pytestmark = pytest.mark.django_db
 
@@ -157,6 +158,31 @@ def test_cancel_promotes_first_in_line(auth, make_user, make_class, grant_credit
     assert subjects() == ["Đã hủy đặt lớp", "Xác nhận đặt lớp", "Bạn đã có chỗ trong lớp"]
     assert mail.outbox[1].to == [promoted.user.email]
     assert mail.outbox[2].to == [promoted.user.email]
+
+
+def test_promotion_rechecks_clock_after_account_locks(
+    auth, make_user, make_class, grant_credits, monkeypatch
+):
+    c = make_class(capacity=1)
+    canceller, booking = fill_class(c, make_user, grant_credits)
+    waiting = auth("member")
+    grant_credits(waiting.user, 1)
+    entry_id = join(waiting, c).json()["entryId"]
+    real_lock_accounts = credits.lock_accounts
+
+    def start_class_before_locking(user_ids):
+        clock.set_override(c.starts_at)
+        return real_lock_accounts(user_ids)
+
+    monkeypatch.setattr("bookings.waitlist.credits.lock_accounts", start_class_before_locking)
+    resp = auth(user=canceller).delete(f"/api/bookings/{booking.id}")
+    assert resp.status_code == 200
+    assert credits.balance(canceller.id) == 1
+    entry = WaitlistEntry.objects.get(pk=entry_id)
+    assert entry.status == "waiting"
+    assert not Booking.objects.filter(user=waiting.user, status="booked").exists()
+    assert credits.balance(waiting.user.id) == 1
+    assert "Bạn đã có chỗ trong lớp" not in subjects()
 
 
 def test_insufficient_members_are_skipped_and_noticed_once(
@@ -308,6 +334,38 @@ def test_close_started_waitlists_job_retry_and_jobs_endpoint(
     set_now(c.starts_at)
     assert client.post("/__test/jobs/run").json() == {"ran": 1}
     assert "Lớp đã bắt đầu, bạn chưa có chỗ" in subjects()
+
+
+def test_close_started_waitlists_rechecks_postponed_class(
+    auth, make_user, make_class, grant_credits, monkeypatch
+):
+    starts = clock.now() + timedelta(days=1)
+    classes = [make_class(capacity=1, starts_at=starts, title=f"Lớp {i}") for i in range(2)]
+    entry_ids = []
+    for c in classes:
+        fill_class(c, make_user, grant_credits)
+        entry_ids.append(join(auth("member"), c).json()["entryId"])
+    StudioClass.objects.filter(pk__in=[c.id for c in classes]).update(starts_at=clock.now())
+    calls = []
+
+    def fake_send(kind, email, ctx):
+        calls.append((kind, email, ctx))
+        if len(calls) == 1:
+            other = next(c for c in classes if c.id != ctx["cls"].id)
+            StudioClass.objects.filter(pk=other.id).update(
+                starts_at=clock.now() + timedelta(days=1)
+            )
+        return True
+
+    monkeypatch.setattr("bookings.jobs.send_email", fake_send)
+    assert close_started_waitlists() == 1
+    assert len(calls) == 1
+    entries = [WaitlistEntry.objects.get(pk=entry_id) for entry_id in entry_ids]
+    assert sorted(e.status for e in entries) == ["closed", "waiting"]
+    postponed = next(c for c in classes if c.id != calls[0][2]["cls"].id)
+    assert WaitlistEntry.objects.get(
+        studio_class=postponed, status=WaitlistEntry.Status.WAITING
+    )
 
 
 def _race(fn, args_list):
