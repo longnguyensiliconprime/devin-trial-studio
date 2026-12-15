@@ -220,6 +220,36 @@ def test_insufficient_members_are_skipped_and_noticed_once(
     assert len([m for m in mail.outbox if m.subject == "Không đủ credit để nhận chỗ"]) == 1
 
 
+def test_insufficient_notice_retried_after_failed_send(
+    auth, make_user, make_class, grant_credits, monkeypatch
+):
+    c = make_class(capacity=1)
+    owner, first_booking = fill_class(c, make_user, grant_credits)
+    broke = auth("member", email="broke@example.com")
+    entry_id = join(broke, c).json()["entryId"]
+    from core import emails
+
+    def fail_notice(kind, to, ctx, **kwargs):
+        if kind == "waitlist_insufficient_credits":
+            return False
+        return emails.send_email(kind, to, ctx, **kwargs)
+
+    monkeypatch.setattr("bookings.waitlist.send_email", fail_notice)
+    auth(user=owner).delete(f"/api/bookings/{first_booking.id}")
+    assert subjects().count("Không đủ credit để nhận chỗ") == 0
+    assert WaitlistEntry.objects.get(pk=entry_id).credit_notice_sent_at is None
+
+    monkeypatch.undo()
+    direct = make_user("member")
+    grant_credits(direct, 1)
+    services.book(direct, c.id)
+    direct_booking = Booking.objects.get(user=direct, status="booked")
+    auth(user=direct).delete(f"/api/bookings/{direct_booking.id}")
+    notices = [m for m in mail.outbox if m.subject == "Không đủ credit để nhận chỗ"]
+    assert len(notices) == 1 and notices[0].to == ["broke@example.com"]
+    assert WaitlistEntry.objects.get(pk=entry_id).credit_notice_sent_at is not None
+
+
 def test_capacity_increase_promotes_in_order_but_not_after_start(
     auth, make_user, make_class, grant_credits
 ):

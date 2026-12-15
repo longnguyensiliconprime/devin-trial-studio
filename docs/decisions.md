@@ -146,3 +146,5 @@ No other libraries are used.
   toast) and is hidden when the member is booked.
 - Promotion re-reads the clock after taking the account locks; the closing job re-checks each
   entry under the class row lock so a postponed class keeps its line.
+- The insufficient-credit notice is marked inside the freeing transaction so concurrent freeings
+  cannot duplicate it; if sending fails the marker is cleared, so the next freeing retries it.

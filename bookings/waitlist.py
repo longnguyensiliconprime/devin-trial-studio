@@ -145,4 +145,10 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
 
 def send_all(emails) -> None:
     for kind, user, ctx in emails:
-        send_email(kind, user.email, ctx)
+        ok = send_email(kind, user.email, ctx)
+        if not ok and kind == "waitlist_insufficient_credits":
+            # The entry was marked as noticed inside the freeing transaction so concurrent
+            # freeings cannot duplicate the email. Clear it again so a later freeing retries.
+            WaitlistEntry.objects.filter(
+                user=user, studio_class=ctx["cls"], credit_notice_sent_at__isnull=False
+            ).update(credit_notice_sent_at=None)
