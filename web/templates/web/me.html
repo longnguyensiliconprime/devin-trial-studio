@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Tài khoản{% endblock %}
+{% block content %}
+<h1>Xin chào, {{ user.full_name }}</h1>
+<div class="card balance">
+  <div class="muted">Số buổi còn lại</div>
+  <div class="big" data-testid="credit-balance">{{ balance }}</div>
+  <a href="/classes">Xem lịch lớp ›</a>
+</div>
+
+<h2>Mua gói buổi tập</h2>
+<div class="card">
+  {% for p in packs %}
+  <div class="row" data-testid="pack-row" data-pack-id="{{ p.obj.id }}">
+    <div class="info"><div class="title">{{ p.obj.name }}</div><div class="muted">{{ p.obj.credits }} buổi · {{ p.price }}</div></div>
+    <form method="post" action="/me/packs/{{ p.obj.id }}/buy">{% csrf_token %}
+      <button class="btn" type="submit" data-testid="btn-buy">Mua</button>
+    </form>
+  </div>
+  {% empty %}<p class="muted">Hiện chưa có gói nào.</p>{% endfor %}
+</div>
+
+<h2>Lớp đã đặt</h2>
+<div class="card">
+  {% for b in bookings %}
+  <div class="row" data-testid="booking-row" data-booking-id="{{ b.obj.id }}">
+    <div class="info">
+      <div class="title">{{ b.obj.studio_class.title }}</div>
+      <div class="muted">{{ b.when }} · {{ b.obj.studio_class.instructor.full_name }}</div>
+      <div>{% if b.obj.status == "booked" %}<span class="badge ok">Đã đặt</span>{% elif b.obj.cancel_reason == "class_cancelled" %}<span class="badge cancelled">Lớp bị hủy</span>{% else %}<span class="badge cancelled">Đã hủy</span>{% endif %}</div>
+    </div>
+    {% if b.can_cancel %}
+    <form method="post" action="/me/bookings/{{ b.obj.id }}/cancel">{% csrf_token %}
+      <button class="btn danger" type="submit" data-testid="btn-cancel-booking">Hủy đặt</button>
+    </form>
+    {% endif %}
+  </div>
+  {% empty %}<p class="muted">Bạn chưa đặt lớp nào.</p>{% endfor %}
+</div>
+
+<h2>Lịch sử buổi tập</h2>
+<div class="card">
+  {% if ledger %}
+  <table>
+    <tr><th>Thời gian</th><th>Nội dung</th><th>Thay đổi</th></tr>
+    {% for e in ledger %}<tr data-testid="ledger-row"><td>{{ e.when }}</td><td>{{ e.label }}</td><td>{% if e.obj.delta > 0 %}+{% endif %}{{ e.obj.delta }}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="muted">Chưa có giao dịch.</p>{% endif %}
+</div>
+{% endblock %}

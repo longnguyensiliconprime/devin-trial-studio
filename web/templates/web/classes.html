@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Lịch lớp{% endblock %}
+{% block content %}
+<h1>Lịch lớp</h1>
+<div class="weeknav">
+  <a class="btn secondary" data-testid="btn-prev-week" href="/classes?start={{ prev }}">‹ Tuần trước</a>
+  <span class="range">{{ start|date:"d/m" }} – {{ end|date:"d/m/Y" }}</span>
+  <a class="btn secondary" data-testid="btn-next-week" href="/classes?start={{ next }}">Tuần sau ›</a>
+</div>
+{% if not user.is_authenticated %}<p class="muted">Đăng nhập để đặt lớp.</p>{% endif %}
+{% for day in days %}
+<h2>{{ day.label }}, {{ day.date|date:"d/m/Y" }}</h2>
+<div class="card">
+  {% for c in day.classes %}
+  <div class="row" data-testid="class-row" data-class-id="{{ c.obj.id }}">
+    <div class="info">
+      <div class="title" data-testid="class-title">{{ c.obj.title }}</div>
+      <div class="muted"><span data-testid="class-time">{{ c.when }}</span> · {{ c.obj.duration_minutes }} phút · {{ c.obj.instructor.full_name }}</div>
+      <div class="muted">
+        <span data-testid="class-spots">{% if c.cancelled %}Đã hủy{% else %}Còn {{ c.spots_left }}/{{ c.obj.capacity }} chỗ{% endif %}</span>
+        · {{ c.obj.credit_cost }} buổi
+        {% if c.cancelled %}<span class="badge cancelled">Đã hủy</span>{% endif %}
+        {% if c.booked_by_me %}<span class="badge ok">Đã đặt</span>{% endif %}
+      </div>
+    </div>
+    <form method="post" action="/classes/{{ c.obj.id }}/book">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ self_url }}">
+      <button class="btn" type="submit" data-testid="btn-book"{% if c.cancelled or c.started %} disabled{% endif %}>{% if c.booked_by_me %}Đã đặt{% elif c.spots_left == 0 and not c.cancelled %}Hết chỗ{% else %}Đặt chỗ{% endif %}</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% empty %}
+<div class="card muted">Không có lớp nào trong tuần này.</div>
+{% endfor %}
+{% endblock %}

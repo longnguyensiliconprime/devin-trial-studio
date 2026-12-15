@@ -20,7 +20,10 @@ SUBJECTS = {
 
 
 def send_email(kind: str, to: str, context: dict, raise_errors: bool = False) -> bool:
-    """Render emails/<kind>.txt (+ optional .html) and send it over SMTP.
+    """Render emails/<kind>.txt and send it over SMTP, with an HTML alternative.
+
+    The HTML part is emails/<kind>.html when present, otherwise the text wrapped in
+    emails/layout.html.
 
     Returns True when sent. Failures are logged and swallowed unless raise_errors is set,
     so a mail outage never rolls back a committed business action.
@@ -30,9 +33,10 @@ def send_email(kind: str, to: str, context: dict, raise_errors: bool = False) ->
     text = get_template(f"emails/{kind}.txt").template.render(Context(ctx, autoescape=False))
     message = EmailMultiAlternatives(SUBJECTS[kind], text, settings.DEFAULT_FROM_EMAIL, [to])
     try:
-        message.attach_alternative(render_to_string(f"emails/{kind}.html", ctx), "text/html")
+        html = render_to_string(f"emails/{kind}.html", ctx)
     except TemplateDoesNotExist:
-        pass
+        html = render_to_string("emails/layout.html", {**ctx, "body": text})
+    message.attach_alternative(html, "text/html")
     try:
         message.send()
     except Exception:

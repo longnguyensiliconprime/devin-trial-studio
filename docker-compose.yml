@@ -54,5 +54,14 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  worker:
+    build: .
+    command: ["python", "manage.py", "run_worker"]
+    environment: *app-env
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:

@@ -8,10 +8,7 @@ from django.views.decorators.http import require_POST
 from accounts import services
 from accounts.serializers import PasswordResetConfirmSerializer, RegisterSerializer
 from core.errors import ApiError
-
-
-def home_for(user) -> str:
-    return "/"
+from web.pages import home_for
 
 
 def safe_next(request) -> str | None:
@@ -29,6 +26,8 @@ def first_error(errors) -> str:
 
 
 def home(request):
+    if request.user.is_authenticated:
+        return redirect(home_for(request.user))
     return render(request, "web/home.html")
 
 

@@ -52,6 +52,32 @@ No other libraries are used.
 ## Email
 - Emails are sent synchronously over SMTP right after the business transaction commits. A mail
   failure is logged and does not undo the action.
+- Every email is plain text (`emails/<kind>.txt`) plus an HTML alternative: the same text
+  wrapped in one shared layout (`templates/emails/layout.html`), so the two never drift apart.
+
+## Background jobs
+- `python manage.py run_worker` calls `core.jobs.run_due_jobs()` every 30 s
+  (`WORKER_INTERVAL_SECONDS`), refreshing DB connections between runs and stopping cleanly on
+  SIGTERM. A failing job is logged and does not stop the others. `--once` runs a single pass.
+- Jobs: `billing.services.expire_checkouts` and `bookings.jobs.send_reminders`. Both are
+  idempotent, so the worker and `/__test/jobs/run` may overlap safely. `ran` in the jobs/run
+  response counts the jobs that did work.
+- Reminders go to booked members of scheduled classes starting within 24 h ± 5 min of now.
+  Each booking is claimed with a conditional UPDATE of `reminder_sent_at` before sending, so it
+  is reminded at most once; if SMTP fails the claim is released and the next run retries.
+  With a 30 s interval every booking passes through the 10-minute window many times.
+
+## Web UI
+- Pages call the same services as the API; errors become `toast-error` with the same
+  Vietnamese message, successes `toast-success` (post/redirect/get with Django messages).
+- `/` redirects signed-in users to their page (member `/classes`, admin `/admin`, instructor
+  `/instructor`). Role pages redirect anonymous users to `/login?next=...`.
+- `/classes?start=YYYY-MM-DD` shows 7 days from `start` (default today); prev/next move by 7.
+  `btn-book` stays clickable for full classes so the server answers with the error toast; it
+  is disabled only for cancelled or started classes.
+- `/admin` takes `startsAt` from a `datetime-local` input, read in STUDIO_TIMEZONE. It also
+  creates/toggles packs, invites instructors and deletes classes without bookings.
+- No JavaScript is required; the only script fades toasts out. No confirm() dialogs.
 
 ## Classes
 - `startsAt` without an offset is accepted and read in STUDIO_TIMEZONE. Classes in the past may be

@@ -109,7 +109,10 @@ TEST_HOOKS = env_bool("TEST_HOOKS", "0")
 FAKEPAY_WEBHOOK_URL = env("FAKEPAY_WEBHOOK_URL", "http://127.0.0.1:8080/api/payments/webhook")
 
 # Dotted paths of background job functions; each returns how many items it processed.
-BACKGROUND_JOBS: list[str] = []
+BACKGROUND_JOBS = [
+    "billing.services.expire_checkouts",
+    "bookings.jobs.send_reminders",
+]
 WORKER_INTERVAL_SECONDS = int(env("WORKER_INTERVAL_SECONDS", "30"))
 
 LOGGING = {

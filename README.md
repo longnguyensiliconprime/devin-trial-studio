@@ -10,7 +10,9 @@ Specification: [docs/spec/v1.md](docs/spec/v1.md). Decisions: [docs/decisions.md
 docker compose up --build
 ```
 
-- App (web UI + JSON API under `/api`): http://localhost:8080
+- App (web UI + JSON API under `/api`): http://localhost:8080 — pages `/classes`, `/me`
+  (member), `/admin`, `/instructor`, `/register`, `/login`
+- Worker: the `worker` service runs `python manage.py run_worker` (jobs every 30 s)
 - Mailpit (all outgoing email): http://localhost:8025
 - Admin login: `admin@studio.local` / `admin-password-123` (override with `ADMIN_EMAIL`,
   `ADMIN_PASSWORD`).
@@ -52,5 +54,6 @@ API client ──JSON────▶ /api (DRF views, bearer tokens) ───�
 - Business rules live in each app's `services.py`; API views and web views are thin wrappers
   around them.
 - Time always comes from `core.clock.now()`, which honours the `/__test/clock` override.
-- Background jobs are plain functions listed in `settings.BACKGROUND_JOBS`; `/__test/jobs/run`
-  runs them synchronously.
+- Background jobs are plain functions listed in `settings.BACKGROUND_JOBS` (checkout expiry,
+  24 h class reminders). The `worker` service runs them every 30 s with
+  `python manage.py run_worker`; `/__test/jobs/run` runs them synchronously.
