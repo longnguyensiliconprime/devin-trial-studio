@@ -1,0 +1,58 @@
+x-app-env: &app-env
+  POSTGRES_HOST: db
+  POSTGRES_DB: studio
+  POSTGRES_USER: studio
+  POSTGRES_PASSWORD: studio
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@studio.local}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-password-123}
+  STUDIO_TIMEZONE: ${STUDIO_TIMEZONE:-Asia/Ho_Chi_Minh}
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  FAKEPAY_SECRET: ${FAKEPAY_SECRET:-dev-secret}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+  TEST_HOOKS: ${TEST_HOOKS:-0}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-insecure-secret-key-change-me}
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: studio
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: studio
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment: *app-env
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  pgdata:

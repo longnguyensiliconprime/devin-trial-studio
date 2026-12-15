@@ -1,0 +1,42 @@
+import logging
+
+from django.conf import settings
+from django.core.mail import EmailMultiAlternatives
+from django.template import TemplateDoesNotExist
+from django.template.loader import render_to_string
+
+logger = logging.getLogger(__name__)
+
+SUBJECTS = {
+    "welcome": "Chào mừng đến Studio",
+    "password_reset": "Đặt lại mật khẩu",
+    "instructor_invite": "Lời mời giảng dạy",
+    "receipt": "Biên nhận thanh toán",
+    "booking_confirmed": "Xác nhận đặt lớp",
+    "booking_cancelled": "Đã hủy đặt lớp",
+    "class_cancelled": "Lớp học đã bị hủy",
+    "reminder": "Nhắc lịch: lớp học ngày mai",
+}
+
+
+def send_email(kind: str, to: str, context: dict, raise_errors: bool = False) -> bool:
+    """Render emails/<kind>.txt (+ optional .html) and send it over SMTP.
+
+    Returns True when sent. Failures are logged and swallowed unless raise_errors is set,
+    so a mail outage never rolls back a committed business action.
+    """
+    ctx = {"app_base_url": settings.APP_BASE_URL, "subject": SUBJECTS[kind], **context}
+    text = render_to_string(f"emails/{kind}.txt", ctx)
+    message = EmailMultiAlternatives(SUBJECTS[kind], text, settings.DEFAULT_FROM_EMAIL, [to])
+    try:
+        message.attach_alternative(render_to_string(f"emails/{kind}.html", ctx), "text/html")
+    except TemplateDoesNotExist:
+        pass
+    try:
+        message.send()
+    except Exception:
+        logger.exception("Failed to send %s email to %s", kind, to)
+        if raise_errors:
+            raise
+        return False
+    return True

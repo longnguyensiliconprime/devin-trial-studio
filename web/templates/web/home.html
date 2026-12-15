@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card narrow">
+  <h1>Studio Yoga &amp; Fitness</h1>
+  {% if user.is_authenticated %}
+    <p>Xin chào {{ user.full_name }}!</p>
+  {% else %}
+    <p>Mua gói buổi tập và đặt lớp chỉ trong vài bước.</p>
+    <a class="btn" href="/register">Đăng ký</a> <a class="btn secondary" href="/login">Đăng nhập</a>
+  {% endif %}
+</div>
+{% endblock %}

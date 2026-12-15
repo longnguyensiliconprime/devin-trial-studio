@@ -1,0 +1,8 @@
+Xin chào {{ user.full_name }},
+
+Bạn được mời tham gia giảng dạy tại Studio với tài khoản {{ user.email }}.
+Mở liên kết sau để đặt mật khẩu (hiệu lực 72 giờ, chỉ dùng được một lần):
+
+{{ link }}
+
+Studio
