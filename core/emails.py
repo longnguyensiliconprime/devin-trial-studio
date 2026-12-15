@@ -35,7 +35,9 @@ def send_email(kind: str, to: str, context: dict, raise_errors: bool = False) ->
     try:
         html = render_to_string(f"emails/{kind}.html", ctx)
     except TemplateDoesNotExist:
-        html = render_to_string("emails/layout.html", {**ctx, "body": text})
+        # The text render is a SafeString with unescaped user data; pass a plain str so the
+        # layout's urlize/linebreaks escape it.
+        html = render_to_string("emails/layout.html", {**ctx, "body": str.__str__(text)})
     message.attach_alternative(html, "text/html")
     try:
         message.send()
