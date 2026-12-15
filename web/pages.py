@@ -1,0 +1,348 @@
+"""Member, admin and instructor pages. They call the same services as the JSON API."""
+
+from datetime import date, timedelta
+from functools import wraps
+
+from django.contrib import messages
+from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.views.decorators.http import require_POST
+
+from accounts import services as accounts
+from accounts.models import Role, User
+from accounts.serializers import InstructorCreateSerializer
+from billing import services as billing
+from billing.models import CreditAccount, CreditPack, LedgerEntry
+from billing.views import PackSerializer
+from bookings import services as bookings
+from bookings.models import Booking
+from core import clock
+from core.errors import ApiError
+from studio import services as studio
+from studio.models import StudioClass
+from studio.serializers import ClassInputSerializer
+
+FIELD_LABELS = {
+    "title": "Tên lớp",
+    "description": "Mô tả",
+    "instructorId": "Giảng viên",
+    "startsAt": "Thời gian bắt đầu",
+    "durationMinutes": "Thời lượng",
+    "capacity": "Sức chứa",
+    "creditCost": "Số buổi",
+    "name": "Tên gói",
+    "credits": "Số buổi",
+    "priceVnd": "Giá",
+    "email": "Email",
+    "fullName": "Họ tên",
+}
+
+LEDGER_LABELS = {
+    LedgerEntry.Reason.PURCHASE: "Mua gói",
+    LedgerEntry.Reason.BOOKING: "Đặt lớp",
+    LedgerEntry.Reason.BOOKING_REFUND: "Hoàn buổi (hủy đặt)",
+    LedgerEntry.Reason.CLASS_CANCELLED_REFUND: "Hoàn buổi (lớp bị hủy)",
+}
+
+
+def role_required(role):
+    def decorator(view):
+        @wraps(view)
+        def wrapper(request, *args, **kwargs):
+            if not request.user.is_authenticated:
+                # A POST action cannot be replayed after login; return to the page it came from.
+                target = (
+                    request.get_full_path() if request.method == "GET" else posted_next(request)
+                )
+                return redirect(f"/login?{urlencode({'next': target})}" if target else "/login")
+            if request.user.role != role:
+                messages.error(request, "Bạn không có quyền truy cập trang này.")
+                return redirect(home_for(request.user))
+            return view(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def home_for(user) -> str:
+    return {Role.ADMIN: "/admin", Role.INSTRUCTOR: "/instructor"}.get(user.role, "/classes")
+
+
+def posted_next(request) -> str:
+    target = request.POST.get("next", "")
+    if url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
+        return target
+    return ""
+
+
+def back(request, default: str):
+    return redirect(posted_next(request) or default)
+
+
+def errors_text(errors) -> str:
+    parts = []
+    for field, value in errors.items():
+        msg = value[0] if isinstance(value, list) else value
+        label = FIELD_LABELS.get(field)
+        parts.append(f"{label}: {msg}" if label else str(msg))
+    return " ".join(parts)
+
+
+def vnd(amount: int) -> str:
+    return f"{amount:,}".replace(",", ".") + " ₫"
+
+
+def class_view(c, booked_ids=frozenset()) -> dict:
+    now = clock.now()
+    cancelled = c.status == StudioClass.Status.CANCELLED
+    spots = 0 if cancelled else max(c.capacity - c.booked_count, 0)
+    return {
+        "obj": c,
+        "when": clock.format_vi(c.starts_at),
+        "spots_left": spots,
+        "cancelled": cancelled,
+        "started": c.starts_at <= now,
+        "booked_by_me": c.id in booked_ids,
+    }
+
+
+# ---- member ----
+
+
+WEEK_MARGIN = timedelta(days=14)
+
+
+def classes_page(request):
+    today = clock.today()
+    try:
+        start = (
+            date.fromisoformat(request.GET.get("start", "")) if request.GET.get("start") else today
+        )
+    except ValueError:
+        start = today
+    if not date.min + WEEK_MARGIN <= start <= date.max - WEEK_MARGIN:
+        start = today
+    end = start + timedelta(days=6)
+    booked_ids = set()
+    if request.user.is_authenticated and request.user.role == Role.MEMBER:
+        booked_ids = set(
+            Booking.objects.filter(user=request.user, status=Booking.Status.BOOKED).values_list(
+                "studio_class_id", flat=True
+            )
+        )
+    days = []
+    for c in studio.classes_between(start, end):
+        day = clock.to_studio(c.starts_at).date()
+        if not days or days[-1]["date"] != day:
+            days.append({"date": day, "label": clock.WEEKDAYS_VI[day.weekday()], "classes": []})
+        days[-1]["classes"].append(class_view(c, booked_ids))
+    ctx = {
+        "days": days,
+        "start": start,
+        "end": end,
+        "prev": (start - timedelta(days=7)).isoformat(),
+        "next": (start + timedelta(days=7)).isoformat(),
+        "self_url": f"/classes?start={start.isoformat()}",
+        "is_member": request.user.is_authenticated and request.user.role == Role.MEMBER,
+    }
+    return render(request, "web/classes.html", ctx)
+
+
+@require_POST
+@role_required(Role.MEMBER)
+def book_class(request, class_id):
+    try:
+        booking = bookings.book(request.user, class_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, f"Đã đặt lớp {booking.studio_class.title}.")
+    return back(request, "/classes")
+
+
+@role_required(Role.MEMBER)
+def me_page(request):
+    account = CreditAccount.objects.filter(user=request.user).first()
+    now = clock.now()
+    my_bookings = [
+        {
+            "obj": b,
+            "when": clock.format_vi(b.studio_class.starts_at),
+            "can_cancel": b.status == Booking.Status.BOOKED and b.studio_class.starts_at > now,
+        }
+        for b in bookings.member_bookings(request.user)
+    ]
+    ledger = [
+        {"obj": e, "when": clock.format_vi(e.at), "label": LEDGER_LABELS.get(e.reason, e.reason)}
+        for e in LedgerEntry.objects.filter(user=request.user).order_by("-at", "-id")[:50]
+    ]
+    packs = [
+        {"obj": p, "price": vnd(p.price_vnd)}
+        for p in CreditPack.objects.filter(is_active=True).order_by("price_vnd", "id")
+    ]
+    ctx = {
+        "balance": account.balance if account else 0,
+        "packs": packs,
+        "bookings": my_bookings,
+        "ledger": ledger,
+    }
+    return render(request, "web/me.html", ctx)
+
+
+@require_POST
+@role_required(Role.MEMBER)
+def buy_pack(request, pack_id):
+    try:
+        checkout = billing.start_checkout(request.user, pack_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+        return redirect("/me")
+    return redirect(f"/fakepay/{checkout.id}")
+
+
+@require_POST
+@role_required(Role.MEMBER)
+def cancel_my_booking(request, booking_id):
+    try:
+        booking = bookings.cancel_booking(request.user, booking_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(
+            request,
+            f"Đã hủy đặt lớp {booking.studio_class.title}. Hoàn {booking.credits_paid} buổi.",
+        )
+    return redirect("/me")
+
+
+# ---- admin ----
+
+
+def class_form_values(post) -> dict:
+    return {
+        "title": post.get("title", "").strip(),
+        "description": post.get("description", "").strip(),
+        "instructorId": post.get("instructorId", ""),
+        "startsAt": post.get("startsAt", ""),
+        "durationMinutes": post.get("durationMinutes", ""),
+        "capacity": post.get("capacity", ""),
+        "creditCost": post.get("creditCost", ""),
+    }
+
+
+@role_required(Role.ADMIN)
+def admin_page(request):
+    form = {"durationMinutes": "60", "capacity": "12", "creditCost": "1"}
+    pack_form, instructor_form = {}, {}
+    status = 200
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "create_class":
+            form = class_form_values(request.POST)
+            serializer = ClassInputSerializer(data=form)
+            if serializer.is_valid():
+                c = studio.create_class(serializer.validated_data)
+                messages.success(request, f"Đã tạo lớp {c.title}.")
+                return redirect("/admin")
+            messages.error(request, errors_text(serializer.errors))
+        elif action == "create_pack":
+            pack_form = {
+                k: request.POST.get(k, "").strip() for k in ("name", "credits", "priceVnd")
+            }
+            serializer = PackSerializer(data=pack_form)
+            if serializer.is_valid():
+                v = serializer.validated_data
+                CreditPack.objects.create(
+                    name=v["name"], credits=v["credits"], price_vnd=v["priceVnd"]
+                )
+                messages.success(request, f"Đã tạo gói {v['name']}.")
+                return redirect("/admin")
+            messages.error(request, errors_text(serializer.errors))
+        elif action == "invite_instructor":
+            instructor_form = {k: request.POST.get(k, "").strip() for k in ("email", "fullName")}
+            serializer = InstructorCreateSerializer(data=instructor_form)
+            if serializer.is_valid():
+                v = serializer.validated_data
+                try:
+                    user = accounts.create_instructor(v["email"], v["fullName"])
+                except ApiError as exc:
+                    messages.error(request, exc.message)
+                else:
+                    messages.success(request, f"Đã gửi lời mời tới {user.email}.")
+                    return redirect("/admin")
+            else:
+                messages.error(request, errors_text(serializer.errors))
+        status = 400
+    now = clock.now()
+    upcoming = studio.with_counts(
+        StudioClass.objects.filter(starts_at__gte=now - timedelta(days=1))
+    ).order_by("starts_at", "id")
+    ctx = {
+        "form": form,
+        "pack_form": pack_form,
+        "instructor_form": instructor_form,
+        "instructors": User.objects.filter(role=Role.INSTRUCTOR, is_active=True).order_by(
+            "full_name", "id"
+        ),
+        "classes": [class_view(c) for c in upcoming],
+        "packs": [
+            {"obj": p, "price": vnd(p.price_vnd)}
+            for p in CreditPack.objects.order_by("-is_active", "price_vnd", "id")
+        ],
+    }
+    return render(request, "web/admin.html", ctx, status=status)
+
+
+@require_POST
+@role_required(Role.ADMIN)
+def admin_cancel_class(request, class_id):
+    try:
+        c = bookings.cancel_class(class_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, f"Đã hủy lớp {c.title} và hoàn buổi cho học viên.")
+    return redirect("/admin")
+
+
+@require_POST
+@role_required(Role.ADMIN)
+def admin_delete_class(request, class_id):
+    try:
+        studio.delete_class(class_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, "Đã xóa lớp.")
+    return redirect("/admin")
+
+
+@require_POST
+@role_required(Role.ADMIN)
+def admin_toggle_pack(request, pack_id):
+    pack = CreditPack.objects.filter(pk=pack_id).first()
+    if pack is None:
+        messages.error(request, "Không tìm thấy gói.")
+    else:
+        pack.is_active = not pack.is_active
+        pack.save(update_fields=["is_active"])
+        state = "mở bán" if pack.is_active else "ngừng bán"
+        messages.success(request, f"Đã {state} gói {pack.name}.")
+    return redirect("/admin")
+
+
+# ---- instructor ----
+
+
+@role_required(Role.INSTRUCTOR)
+def instructor_page(request):
+    classes = []
+    for c in studio.instructor_upcoming(request.user):
+        roster = (
+            Booking.objects.filter(studio_class=c, status=Booking.Status.BOOKED)
+            .select_related("user")
+            .order_by("user__full_name", "id")
+        )
+        classes.append({**class_view(c), "roster": [b.user for b in roster]})
+    return render(request, "web/instructor.html", {"classes": classes})

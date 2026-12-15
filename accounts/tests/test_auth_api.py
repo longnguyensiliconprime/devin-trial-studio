@@ -165,3 +165,12 @@ def test_admin_endpoints_forbidden_for_other_roles(auth, api):
 def test_plain_text_email_is_not_html_escaped(api):
     assert register(api, fullName="Mai & O'Neil <3").status_code == 201
     assert "Mai & O'Neil <3" in mail.outbox[0].body
+
+
+def test_html_email_escapes_user_data(api):
+    name = '<a href="https://evil.example">x</a>'
+    assert register(api, fullName=name).status_code == 201
+    html = mail.outbox[0].alternatives[0][0]
+    assert '<a href="https://evil.example">' not in html
+    assert "&lt;a href=" in html
+    assert name in mail.outbox[0].body

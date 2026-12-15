@@ -47,7 +47,17 @@ textarea{min-height:4rem}
 @media(min-width:640px){.grid2{grid-template-columns:1fr 1fr}}
 .inline{display:inline}
 table{width:100%;border-collapse:collapse;font-size:.92rem}
-td,th{padding:.4rem;border-top:1px solid var(--border);text-align:left}
+td,th{padding:.4rem;border-top:1px solid var(--border);text-align:left;vertical-align:top}
+.badge.ok{background:#e3f3ea;color:var(--ok)}
+.weeknav{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.5rem}
+.weeknav .range{font-weight:600;text-align:center}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 .6rem}
+.grid3 label{font-size:.85rem}
+.actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.balance{text-align:center}
+.balance .big{font-size:2.6rem;font-weight:800;color:var(--brand)}
+.row form .btn{min-width:6.5rem}
+@media(max-width:480px){.row form,.row .actions{width:100%}.row form .btn{width:100%}.actions form{flex:1}h1{font-size:1.25rem}}
 </style>
 {% block head %}{% endblock %}
 </head>
@@ -56,7 +66,9 @@ td,th{padding:.4rem;border-top:1px solid var(--border);text-align:left}
   <a class="brand" href="/">Studio</a>
   <nav>
     {% block nav %}
+    <a href="/classes">Lịch lớp</a>
     {% if user.is_authenticated %}
+      {% if user.role == "member" %}<a href="/me">Tài khoản</a>{% elif user.role == "admin" %}<a href="/admin">Quản trị</a>{% elif user.role == "instructor" %}<a href="/instructor">Lớp của tôi</a>{% endif %}
       <span class="muted" style="color:#dfeee9">{{ user.full_name }}</span>
       <form method="post" action="/logout">{% csrf_token %}<button type="submit" data-testid="btn-logout">Đăng xuất</button></form>
     {% else %}

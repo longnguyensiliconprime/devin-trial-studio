@@ -18,7 +18,7 @@ from billing.services import sign
 
 logger = logging.getLogger(__name__)
 
-RETURN_URL = "/"
+RETURN_URL = "/me"
 
 
 def post_webhook(body: bytes, signature: str) -> int:

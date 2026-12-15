@@ -1,0 +1,12 @@
+Xin chào {{ user.full_name }},
+
+Nhắc bạn: lớp của bạn sẽ bắt đầu sau khoảng 24 giờ nữa.
+
+Lớp: {{ cls.title }}
+Thời gian: {{ when }}
+Thời lượng: {{ cls.duration_minutes }} phút
+Giảng viên: {{ cls.instructor.full_name }}
+
+Nếu không thể tham gia, bạn có thể hủy trước giờ bắt đầu để được hoàn buổi: {{ app_base_url }}/me
+Hẹn gặp bạn ở phòng tập!
+Studio

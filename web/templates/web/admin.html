@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Quản trị{% endblock %}
+{% block content %}
+<h1>Quản trị</h1>
+<div class="grid2">
+<div class="card">
+  <h2>Tạo lớp</h2>
+  <form method="post" action="/admin" data-testid="class-form">{% csrf_token %}
+    <input type="hidden" name="action" value="create_class">
+    <label for="f-title">Tên lớp</label>
+    <input id="f-title" name="title" data-testid="input-title" value="{{ form.title|default:'' }}" required maxlength="200">
+    <label for="f-desc">Mô tả</label>
+    <textarea id="f-desc" name="description" data-testid="input-description">{{ form.description|default:'' }}</textarea>
+    <label for="f-start">Bắt đầu (giờ studio)</label>
+    <input id="f-start" type="datetime-local" name="startsAt" data-testid="input-starts-at" value="{{ form.startsAt|default:'' }}" required>
+    <div class="grid3">
+      <div><label for="f-dur">Thời lượng (phút)</label><input id="f-dur" type="number" name="durationMinutes" data-testid="input-duration" value="{{ form.durationMinutes|default:'' }}" min="15" max="240" required></div>
+      <div><label for="f-cap">Sức chứa</label><input id="f-cap" type="number" name="capacity" data-testid="input-capacity" value="{{ form.capacity|default:'' }}" min="1" max="100" required></div>
+      <div><label for="f-cost">Số buổi</label><input id="f-cost" type="number" name="creditCost" data-testid="input-credit-cost" value="{{ form.creditCost|default:'' }}" min="1" required></div>
+    </div>
+    <label for="f-inst">Giảng viên</label>
+    <select id="f-inst" name="instructorId" data-testid="select-instructor" required>
+      <option value="">— Chọn giảng viên —</option>
+      {% for i in instructors %}<option value="{{ i.id }}"{% if form.instructorId == i.id|stringformat:"d" %} selected{% endif %}>{{ i.full_name }} ({{ i.email }})</option>{% endfor %}
+    </select>
+    {% if not instructors %}<p class="muted">Hãy mời giảng viên trước.</p>{% endif %}
+    <button class="btn block" type="submit" data-testid="btn-save">Lưu lớp</button>
+  </form>
+</div>
+<div>
+  <div class="card">
+    <h2>Tạo gói buổi tập</h2>
+    <form method="post" action="/admin" data-testid="pack-form">{% csrf_token %}
+      <input type="hidden" name="action" value="create_pack">
+      <label for="p-name">Tên gói</label>
+      <input id="p-name" name="name" data-testid="input-pack-name" value="{{ pack_form.name|default:'' }}" required maxlength="200">
+      <div class="grid3">
+        <div><label for="p-credits">Số buổi</label><input id="p-credits" type="number" name="credits" data-testid="input-pack-credits" value="{{ pack_form.credits|default:'' }}" min="1" required></div>
+        <div style="grid-column:span 2"><label for="p-price">Giá (VND)</label><input id="p-price" type="number" name="priceVnd" data-testid="input-pack-price" value="{{ pack_form.priceVnd|default:'' }}" min="0" required></div>
+      </div>
+      <button class="btn block" type="submit" data-testid="btn-save-pack">Tạo gói</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Mời giảng viên</h2>
+    <form method="post" action="/admin" data-testid="instructor-form">{% csrf_token %}
+      <input type="hidden" name="action" value="invite_instructor">
+      <label for="i-name">Họ tên</label>
+      <input id="i-name" name="fullName" data-testid="input-instructor-name" value="{{ instructor_form.fullName|default:'' }}" required maxlength="200">
+      <label for="i-email">Email</label>
+      <input id="i-email" type="email" name="email" data-testid="input-instructor-email" value="{{ instructor_form.email|default:'' }}" required>
+      <button class="btn block" type="submit" data-testid="btn-invite">Gửi lời mời</button>
+    </form>
+  </div>
+</div>
+</div>
+
+<h2>Lớp sắp tới</h2>
+<div class="card">
+  {% for c in classes %}
+  <div class="row" data-testid="admin-class-row" data-class-id="{{ c.obj.id }}">
+    <div class="info">
+      <div class="title">{{ c.obj.title }} {% if c.cancelled %}<span class="badge cancelled">Đã hủy</span>{% endif %}</div>
+      <div class="muted">{{ c.when }} · {{ c.obj.instructor.full_name }} · {{ c.obj.booked_count }}/{{ c.obj.capacity }} đã đặt · {{ c.obj.credit_cost }} buổi</div>
+    </div>
+    <div class="actions">
+      {% if not c.cancelled and not c.started %}
+      <form method="post" action="/admin/classes/{{ c.obj.id }}/cancel">{% csrf_token %}<button class="btn danger" type="submit" data-testid="btn-cancel-class">Hủy lớp</button></form>
+      {% endif %}
+      {% if c.obj.booked_count == 0 %}
+      <form method="post" action="/admin/classes/{{ c.obj.id }}/delete">{% csrf_token %}<button class="btn secondary" type="submit" data-testid="btn-delete-class">Xóa</button></form>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}<p class="muted">Chưa có lớp nào.</p>{% endfor %}
+</div>
+
+<h2>Gói buổi tập</h2>
+<div class="card">
+  {% for p in packs %}
+  <div class="row" data-testid="admin-pack-row" data-pack-id="{{ p.obj.id }}">
+    <div class="info"><div class="title">{{ p.obj.name }} {% if not p.obj.is_active %}<span class="badge">Ngừng bán</span>{% endif %}</div><div class="muted">{{ p.obj.credits }} buổi · {{ p.price }}</div></div>
+    <form method="post" action="/admin/packs/{{ p.obj.id }}/toggle">{% csrf_token %}<button class="btn secondary" type="submit" data-testid="btn-toggle-pack">{% if p.obj.is_active %}Ngừng bán{% else %}Mở bán{% endif %}</button></form>
+  </div>
+  {% empty %}<p class="muted">Chưa có gói nào.</p>{% endfor %}
+</div>
+
+<h2>Giảng viên</h2>
+<div class="card">
+  {% for i in instructors %}<div class="row" data-testid="instructor-row"><div class="info"><div class="title">{{ i.full_name }}</div><div class="muted">{{ i.email }}</div></div></div>
+  {% empty %}<p class="muted">Chưa có giảng viên.</p>{% endfor %}
+</div>
+{% endblock %}
