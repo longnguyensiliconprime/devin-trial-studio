@@ -112,6 +112,7 @@ FAKEPAY_WEBHOOK_URL = env("FAKEPAY_WEBHOOK_URL", "http://127.0.0.1:8080/api/paym
 BACKGROUND_JOBS = [
     "billing.services.expire_checkouts",
     "bookings.jobs.send_reminders",
+    "bookings.jobs.close_started_waitlists",
 ]
 WORKER_INTERVAL_SECONDS = int(env("WORKER_INTERVAL_SECONDS", "30"))
 

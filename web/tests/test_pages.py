@@ -176,3 +176,36 @@ def test_classes_page_bad_start_falls_back_to_this_week(client, start):
     resp = client.get(f"/classes?start={start}")
     assert resp.status_code == 200
     assert resp.context["start"] == clock.today()
+
+
+def test_waitlist_web_flow(member_client, make_user, make_class, grant_credits):
+    from bookings import services
+
+    c = make_class(capacity=1)
+    owner = make_user("member")
+    grant_credits(owner, 1)
+    services.book(owner, c.id)
+    make_class(title="Còn chỗ")
+
+    resp = member_client.get("/classes")
+    assert html(resp).count('data-testid="btn-join-waitlist"') == 1
+
+    resp = member_client.post(f"/classes/{c.id}/waitlist", {"next": "/classes"}, follow=True)
+    assert has(resp, "toast-success")
+    assert "Đang chờ #1" in html(resp)
+
+    resp = member_client.get("/me")
+    assert has(resp, "waitlist-row")
+    assert re.search(r'data-testid="waitlist-position">1<', html(resp))
+    assert has(resp, "btn-leave-waitlist")
+    entry_id = re.search(r'data-entry-id="(\d+)"', html(resp)).group(1)
+
+    resp = member_client.post(f"/me/waitlist/{entry_id}/leave", follow=True)
+    assert has(resp, "toast-success")
+    assert not has(resp, "waitlist-row")
+    assert "Bạn không ở trong danh sách chờ nào." in html(resp)
+
+    member_client.post(f"/classes/{c.id}/waitlist")
+    member_client.force_login(c.instructor)
+    resp = member_client.get("/instructor")
+    assert has(resp, "roster-waitlist-row")

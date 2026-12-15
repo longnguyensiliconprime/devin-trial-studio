@@ -16,6 +16,9 @@ SUBJECTS = {
     "booking_cancelled": "Đã hủy đặt lớp",
     "class_cancelled": "Lớp học đã bị hủy",
     "reminder": "Nhắc lịch: lớp học ngày mai",
+    "waitlist_promoted": "Bạn đã có chỗ trong lớp",
+    "waitlist_insufficient_credits": "Không đủ credit để nhận chỗ",
+    "waitlist_closed": "Lớp đã bắt đầu, bạn chưa có chỗ",
 }
 
 

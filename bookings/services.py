@@ -2,7 +2,7 @@ from django.db import transaction
 
 from billing import credits
 from billing.models import LedgerEntry
-from bookings.models import Booking
+from bookings.models import Booking, WaitlistEntry
 from core import clock
 from core.emails import send_email
 from core.errors import ApiError
@@ -41,6 +41,9 @@ def book(user, class_id: int) -> Booking:
         credits.apply(
             user.id, -c.credit_cost, LedgerEntry.Reason.BOOKING, f"booking:{booking.id}", now
         )
+        WaitlistEntry.objects.filter(
+            user=user, studio_class=c, status=WaitlistEntry.Status.WAITING
+        ).update(status=WaitlistEntry.Status.CLOSED, ended_at=now)
     send_email("booking_confirmed", user.email, {"user": user, **_class_ctx(c)})
     return booking
 
@@ -65,6 +68,9 @@ def cancel_booking(user, booking_id: int) -> Booking:
         booking.cancelled_at = now
         booking.cancel_reason = Booking.CancelReason.MEMBER
         booking.save(update_fields=["status", "cancelled_at", "cancel_reason"])
+        from bookings import waitlist
+
+        promoted_emails = waitlist.promote(c, now, lock_user_ids=[user.id])
         credits.apply(
             user.id,
             booking.credits_paid,
@@ -74,6 +80,7 @@ def cancel_booking(user, booking_id: int) -> Booking:
         )
     booking.studio_class = c
     send_email("booking_cancelled", user.email, {"user": user, **_class_ctx(c), "booking": booking})
+    waitlist.send_all(promoted_emails)
     return booking
 
 
@@ -107,6 +114,9 @@ def cancel_class(class_id: int) -> StudioClass:
         c.status = StudioClass.Status.CANCELLED
         c.cancelled_at = now
         c.save(update_fields=["status", "cancelled_at"])
+        WaitlistEntry.objects.filter(
+            studio_class=c, status=WaitlistEntry.Status.WAITING
+        ).update(status=WaitlistEntry.Status.CLOSED, ended_at=now)
     for b in bookings:
         send_email("class_cancelled", b.user.email, {"user": b.user, **_class_ctx(c), "booking": b})
     return c

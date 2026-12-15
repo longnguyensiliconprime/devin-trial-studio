@@ -58,6 +58,8 @@ def create_class(data: dict) -> StudioClass:
 
 
 def update_class(class_id: int, data: dict) -> StudioClass:
+    from bookings import waitlist
+
     with transaction.atomic():
         c = StudioClass.objects.select_for_update().filter(pk=class_id).first()
         if c is None:
@@ -72,9 +74,14 @@ def update_class(class_id: int, data: dict) -> StudioClass:
                 "Dữ liệu không hợp lệ.",
                 {"capacity": f"Đã có {booked} người đặt."},
             )
+        old_capacity = c.capacity
         for key, value in data.items():
             setattr(c, FIELD_MAP[key], value)
         c.save()
+        promoted_emails = []
+        if "capacity" in data and data["capacity"] > old_capacity:
+            promoted_emails = waitlist.promote(c, clock.now())
+    waitlist.send_all(promoted_emails)
     return c
 
 

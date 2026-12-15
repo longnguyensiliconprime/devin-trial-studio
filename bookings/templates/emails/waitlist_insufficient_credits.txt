@@ -1,0 +1,6 @@
+Xin chào {{ user.full_name }},
+
+Một chỗ trong lớp {{ cls.title }} ({{ when }}) vừa được giải phóng, nhưng số buổi tập của bạn không đủ (cần {{ cls.credit_cost }} buổi).
+
+Bạn vẫn giữ vị trí trong danh sách chờ. Mua thêm buổi tập tại {{ app_base_url }}/me
+Studio
