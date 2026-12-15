@@ -20,10 +20,10 @@ class CreditPack(models.Model):
 
 class Checkout(models.Model):
     class Status(models.TextChoices):
-        PENDING = "pending"
-        PAID = "paid"
-        FAILED = "failed"
-        EXPIRED = "expired"
+        PENDING = "pending", "Chờ thanh toán"
+        PAID = "paid", "Đã thanh toán"
+        FAILED = "failed", "Thất bại"
+        EXPIRED = "expired", "Hết hạn"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(

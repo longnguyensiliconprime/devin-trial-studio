@@ -161,6 +161,7 @@ def test_fakepay_page_sends_signed_webhook(client, member, pack, monkeypatch):
     monkeypatch.setattr(fakepay, "post_webhook", post_via_test_client)
     page = client.get(co["payUrl"]).content.decode()
     assert 'data-testid="fakepay-success"' in page and 'data-testid="fakepay-fail"' in page
+    assert "Trạng thái: Chờ thanh toán" in page
     resp = client.post(co["payUrl"], {"result": "success"}, follow=True)
     assert 'data-testid="toast-success"' in resp.content.decode()
     assert balance(member) == 10
