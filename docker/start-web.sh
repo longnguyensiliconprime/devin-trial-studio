@@ -7,4 +7,4 @@ exec gunicorn config.wsgi:application \
   --threads "${GUNICORN_THREADS:-4}" \
   --timeout 60 \
   --access-logfile - \
-  --access-logformat '%(h)s %(t)s "%(m)s %(U)s" %(s)s %(b)s %(L)ss'
+  --logger-class config.gunicorn_logging.AccessLogger
