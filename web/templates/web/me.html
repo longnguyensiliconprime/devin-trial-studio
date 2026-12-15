@@ -27,7 +27,8 @@
     <div class="info">
       <div class="title">{{ b.obj.studio_class.title }}</div>
       <div class="muted">{{ b.when }} · {{ b.obj.studio_class.instructor.full_name }}</div>
-      <div>{% if b.obj.status == "booked" %}<span class="badge ok">Đã đặt</span>{% elif b.obj.cancel_reason == "class_cancelled" %}<span class="badge cancelled">Lớp bị hủy</span>{% else %}<span class="badge cancelled">Đã hủy</span>{% endif %}</div>
+      <div>{% if b.obj.status == "booked" %}<span class="badge ok">Đã đặt</span>{% elif b.obj.status == "attended" %}<span class="badge ok">Có mặt</span>{% elif b.obj.status == "no_show" %}<span class="badge cancelled">Vắng mặt</span>{% elif b.obj.status == "late_cancelled" %}<span class="badge cancelled">Hủy muộn</span>{% elif b.obj.cancel_reason == "class_cancelled" %}<span class="badge cancelled">Lớp bị hủy</span>{% else %}<span class="badge cancelled">Đã hủy</span>{% endif %}</div>
+      {% if b.obj.cancelled_at %}<div class="muted">Đã hoàn: {{ b.obj.refunded_credits }} buổi</div>{% endif %}
     </div>
     {% if b.can_cancel %}
     <form method="post" action="/me/bookings/{{ b.obj.id }}/cancel">{% csrf_token %}

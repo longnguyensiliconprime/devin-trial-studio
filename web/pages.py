@@ -16,7 +16,7 @@ from billing.models import CreditAccount, CreditPack, LedgerEntry
 from billing.views import PackSerializer
 from bookings import services as bookings
 from bookings import waitlist
-from bookings.models import Booking
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking
 from core import clock
 from core.errors import ApiError
 from studio import services as studio
@@ -130,7 +130,9 @@ def classes_page(request):
     waitlist_positions = {}
     if request.user.is_authenticated and request.user.role == Role.MEMBER:
         booked_ids = set(
-            Booking.objects.filter(user=request.user, status=Booking.Status.BOOKED).values_list(
+            Booking.objects.filter(
+                user=request.user, status__in=RESERVED_BOOKING_STATUSES
+            ).values_list(
                 "studio_class_id", flat=True
             )
         )
@@ -247,10 +249,11 @@ def cancel_my_booking(request, booking_id):
     except ApiError as exc:
         messages.error(request, exc.message)
     else:
-        messages.success(
-            request,
-            f"Đã hủy đặt lớp {booking.studio_class.title}. Hoàn {booking.credits_paid} buổi.",
-        )
+        if booking.refunded_credits:
+            detail = f"Hoàn {booking.refunded_credits} buổi."
+        else:
+            detail = "Hủy trong vòng 12 giờ nên không được hoàn buổi."
+        messages.success(request, f"Đã hủy đặt lớp {booking.studio_class.title}. {detail}")
     return redirect("/me")
 
 
@@ -376,17 +379,37 @@ def admin_toggle_pack(request, pack_id):
 @role_required(Role.INSTRUCTOR)
 def instructor_page(request):
     classes = []
-    for c in studio.instructor_upcoming(request.user):
+    for c in studio.instructor_attendance_visible(request.user):
         roster = (
-            Booking.objects.filter(studio_class=c, status=Booking.Status.BOOKED)
+            Booking.objects.filter(studio_class=c, status__in=RESERVED_BOOKING_STATUSES)
             .select_related("user")
             .order_by("user__full_name", "id")
         )
         classes.append(
             {
                 **class_view(c),
-                "roster": [b.user for b in roster],
+                "roster": [{"obj": b, "user": b.user} for b in roster],
                 "waitlist": waitlist.class_line(c),
+                "attendance_open": bookings.attendance_window_open(c, clock.now()),
             }
         )
     return render(request, "web/instructor.html", {"classes": classes})
+
+
+@require_POST
+@role_required(Role.INSTRUCTOR)
+def instructor_mark_attendance(request, class_id):
+    try:
+        booking_id = int(request.POST.get("bookingId", "0"))
+    except ValueError:
+        booking_id = 0
+    try:
+        booking = bookings.mark_attendance(
+            request.user, class_id, booking_id, request.POST.get("status", "")
+        )
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        label = "có mặt" if booking.status == Booking.Status.ATTENDED else "vắng mặt"
+        messages.success(request, f"Đã điểm danh {booking.user.full_name}: {label}.")
+    return redirect("/instructor")

@@ -148,3 +148,22 @@ No other libraries are used.
   entry under the class row lock so a postponed class keeps its line.
 - The insufficient-credit notice is marked inside the freeing transaction so concurrent freeings
   cannot duplicate it; if sending fails the marker is cleared, so the next freeing retries it.
+
+## Cancellation, attendance and no-shows (F2)
+- "12 hours or more" is inclusive: exactly 12 hours before start is a full refund; anything less
+  is `late_cancelled` with `refundedCredits = 0`. The refund amount is stored on the booking, and
+  pre-F2 cancelled bookings are backfilled as fully refunded because all pre-F2 cancellations were.
+- `attended` and `no_show` are terminal attendance states; once marked they cannot be changed.
+  They still count as occupied spots (a booking is not a cancellation), so capacity cannot be
+  re-sold in the pre-start part of the attendance window.
+- The attendance window includes its opening instant and excludes `endsAt + 24h`; at that instant
+  the automatic-attendance job owns the booking instead. Automatic marks have no marking user.
+- A no-show is counted at the time it was marked, using an inclusive 30-day lookback. An active
+  suspension is not extended by further no-shows. After it expires or is lifted, a later no-show
+  can start a new suspension if the rolling count again reaches three.
+- `suspendedUntil` is a direct field of the JSON error object, alongside `code` and `message`.
+- Suspension mail is claimed before sending (like reminder and waitlist mail), so concurrent workers
+  cannot send it twice; if SMTP fails the marker is cleared and the job retries.
+- Suspended members may join a waitlist, but promotion skips them while the suspension is active.
+  `DELETE /api/admin/members/{id}/suspension` returns `{"status":"ok"}`; unknown members and members
+  without a suspension row return 404.

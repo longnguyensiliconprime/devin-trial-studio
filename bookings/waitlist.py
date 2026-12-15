@@ -3,8 +3,8 @@ from django.db.models import Count, IntegerField, OuterRef, Subquery
 
 from billing import credits
 from billing.models import LedgerEntry
-from bookings.models import Booking, WaitlistEntry
-from bookings.services import _class_ctx, _lock_class
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking, WaitlistEntry
+from bookings.services import _class_ctx, _lock_class, active_suspension
 from core import clock
 from core.emails import send_email
 from core.errors import ApiError
@@ -38,7 +38,7 @@ def join(user, class_id: int) -> WaitlistEntry:
             raise ApiError(409, "CLASS_CANCELLED", "Lớp đã bị hủy.")
         if c.starts_at <= now:
             raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu.")
-        active = c.bookings.filter(status=Booking.Status.BOOKED)
+        active = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES)
         if active.filter(user=user).exists():
             raise ApiError(409, "ALREADY_BOOKED", "Bạn đã đặt lớp này.")
         if c.waitlist_entries.filter(user=user, status=WaitlistEntry.Status.WAITING).exists():
@@ -107,17 +107,20 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
     )
     if not entries:
         return []
-    accounts = credits.lock_accounts([*lock_user_ids, *(e.user_id for e in entries)])
+    user_ids = sorted({e.user_id for e in entries})
+    accounts = credits.lock_accounts([*lock_user_ids, *user_ids])
     now = clock.now()
     if c.starts_at <= now:
         return []
-    free = c.capacity - c.bookings.filter(status=Booking.Status.BOOKED).count()
+    free = c.capacity - c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
     emails = []
     for entry in entries:
         if free <= 0:
             break
         user = entry.user
         ctx = {"user": user, **_class_ctx(c)}
+        if active_suspension(user.id, now):
+            continue
         if accounts[user.id].balance < c.credit_cost:
             noticed = WaitlistEntry.objects.filter(
                 user=user, studio_class=c, credit_notice_sent_at__isnull=False

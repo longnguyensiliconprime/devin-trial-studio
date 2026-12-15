@@ -11,16 +11,28 @@ logger = logging.getLogger(__name__)
 class ApiError(exceptions.APIException):
     """A business error with a stable UPPER_SNAKE_CASE code."""
 
-    def __init__(self, status: int, code: str, message: str, fields: dict | None = None):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        fields: dict | None = None,
+        extra: dict | None = None,
+    ):
         super().__init__(message)
         self.status_code = status
         self.code = code
         self.message = message
         self.fields = fields
+        self.extra = extra
 
 
-def error_body(code: str, message: str, fields: dict | None = None) -> dict:
+def error_body(
+    code: str, message: str, fields: dict | None = None, extra: dict | None = None
+) -> dict:
     error = {"code": code, "message": message}
+    if extra:
+        error.update(extra)
     if fields is not None:
         error["fields"] = fields
     return {"error": error}
@@ -80,7 +92,7 @@ def exception_handler(exc, context):
             headers["Retry-After"] = str(int(exc.wait))
 
     if isinstance(exc, ApiError):
-        body = error_body(exc.code, exc.message, exc.fields)
+        body = error_body(exc.code, exc.message, exc.fields, exc.extra)
         return Response(body, status=exc.status_code, headers=headers)
     if isinstance(exc, exceptions.ValidationError):
         fields = _flatten_fields(exc.detail)

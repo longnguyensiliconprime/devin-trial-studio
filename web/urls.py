@@ -21,4 +21,5 @@ urlpatterns = [
     path("admin/classes/<int:class_id>/delete", pages.admin_delete_class),
     path("admin/packs/<int:pack_id>/toggle", pages.admin_toggle_pack),
     path("instructor", pages.instructor_page),
+    path("instructor/classes/<int:class_id>/attendance", pages.instructor_mark_attendance),
 ]

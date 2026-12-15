@@ -7,6 +7,6 @@ Thời gian: {{ when }}
 Thời lượng: {{ cls.duration_minutes }} phút
 Giảng viên: {{ cls.instructor.full_name }}
 
-Nếu không thể tham gia, bạn có thể hủy trước giờ bắt đầu để được hoàn buổi: {{ app_base_url }}/me
+Nếu không thể tham gia, bạn có thể hủy trước giờ bắt đầu tại {{ app_base_url }}/me. Hủy trong vòng 12 giờ trước giờ bắt đầu sẽ không được hoàn buổi.
 Hẹn gặp bạn ở phòng tập!
 Studio

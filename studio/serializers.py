@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from accounts.models import Role, User
+from bookings.models import RESERVED_BOOKING_STATUSES
 from core import clock
 
 
@@ -33,7 +34,7 @@ FIELD_MAP = {
 def class_json(c) -> dict:
     booked = getattr(c, "booked_count", None)
     if booked is None:
-        booked = c.bookings.filter(status="booked").count()
+        booked = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
     cancelled = c.status == "cancelled"
     return {
         "id": c.id,

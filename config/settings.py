@@ -113,6 +113,8 @@ BACKGROUND_JOBS = [
     "billing.services.expire_checkouts",
     "bookings.jobs.send_reminders",
     "bookings.jobs.close_started_waitlists",
+    "bookings.jobs.mark_unmarked_attended",
+    "bookings.jobs.send_suspension_emails",
 ]
 WORKER_INTERVAL_SECONDS = int(env("WORKER_INTERVAL_SECONDS", "30"))
 

@@ -209,3 +209,30 @@ def test_waitlist_web_flow(member_client, make_user, make_class, grant_credits):
     member_client.force_login(c.instructor)
     resp = member_client.get("/instructor")
     assert has(resp, "roster-waitlist-row")
+
+
+def test_instructor_marks_attendance_from_roster(
+    client, make_user, make_class, grant_credits, set_now
+):
+    now = clock.now()
+    set_now(now)
+    inst = make_user("instructor", email="attendance@example.com")
+    c = make_class(instructor=inst, starts_at=now + timedelta(minutes=10))
+    member = make_user(email="student@example.com", full_name="Mai")
+    grant_credits(member, 1)
+    from bookings import services
+
+    booking = services.book(member, c.id)
+    client.force_login(inst)
+    resp = client.get("/instructor")
+    assert has(resp, "btn-mark-attended") and has(resp, "btn-mark-noshow")
+
+    resp = client.post(
+        f"/instructor/classes/{c.id}/attendance",
+        {"bookingId": str(booking.id), "status": "no_show"},
+        follow=True,
+    )
+    assert has(resp, "toast-success")
+    booking.refresh_from_db()
+    assert booking.status == "no_show"
+    assert "Vắng mặt" in html(resp)
