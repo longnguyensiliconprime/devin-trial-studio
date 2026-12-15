@@ -1,1 +1,52 @@
-Studio Booking — see docs/spec/
+# Studio Booking
+
+Booking app for a small fitness/yoga studio: members buy credit packs and book classes,
+instructors see their rosters, the admin runs the schedule. UI in Vietnamese.
+Specification: [docs/spec/v1.md](docs/spec/v1.md). Decisions: [docs/decisions.md](docs/decisions.md).
+
+## Run
+
+```sh
+docker compose up --build
+```
+
+- App (web UI + JSON API under `/api`): http://localhost:8080
+- Mailpit (all outgoing email): http://localhost:8025
+- Admin login: `admin@studio.local` / `admin-password-123` (override with `ADMIN_EMAIL`,
+  `ADMIN_PASSWORD`).
+
+Configuration is by environment variables with defaults in `docker-compose.yml`
+(`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `STUDIO_TIMEZONE`, `SMTP_HOST`, `SMTP_PORT`, `FAKEPAY_SECRET`,
+`APP_BASE_URL`, `TEST_HOOKS`). Start with `TEST_HOOKS=1 docker compose up --build` to enable the
+`/__test/*` endpoints. Data is kept in the `pgdata` named volume; migrations run on start.
+
+## Test
+
+Needs Python 3.12 and a PostgreSQL 16 reachable with the `POSTGRES_*` variables
+(defaults: `localhost:5432`, database/user/password `studio`):
+
+```sh
+docker run -d --name studio-pg -p 5432:5432 -e POSTGRES_USER=studio \
+  -e POSTGRES_PASSWORD=studio -e POSTGRES_DB=studio postgres:16
+pip install -r requirements-dev.txt
+ruff check . && pytest
+```
+
+CI (`.github/workflows/ci.yml`, job `ci`) runs the same on every pull request.
+
+## Architecture
+
+```
+browser ──HTML forms──▶ web (Django templates, session auth) ─┐
+API client ──JSON────▶ /api (DRF views, bearer tokens) ───────┼─▶ services.py ─▶ PostgreSQL 16
+                                                              │        │
+                                                              │        └─▶ SMTP ─▶ Mailpit
+```
+
+- One Django project (`config`) with apps: `core` (clock, errors, permissions, email, jobs,
+  test hooks), `accounts` (users, tokens, auth).
+- Business rules live in each app's `services.py`; API views and web views are thin wrappers
+  around them.
+- Time always comes from `core.clock.now()`, which honours the `/__test/clock` override.
+- Background jobs are plain functions listed in `settings.BACKGROUND_JOBS`; `/__test/jobs/run`
+  runs them synchronously.

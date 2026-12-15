@@ -1,0 +1,7 @@
+Xin chào {{ user.full_name }},
+
+Chào mừng bạn đến với Studio! Tài khoản của bạn ({{ user.email }}) đã được tạo.
+Hãy mua gói buổi tập và đặt lớp đầu tiên tại {{ app_base_url }}/classes
+
+Hẹn gặp bạn ở phòng tập!
+Studio
