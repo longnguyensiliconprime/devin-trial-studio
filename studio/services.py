@@ -15,7 +15,17 @@ MAX_RANGE_DAYS = 62
 def with_counts(qs=None):
     qs = qs if qs is not None else StudioClass.objects.all()
     return qs.select_related("instructor").annotate(
-        booked_count=Count("bookings", filter=Q(bookings__status__in=RESERVED_BOOKING_STATUSES))
+        booked_count=Count(
+            "bookings", filter=Q(bookings__status__in=RESERVED_BOOKING_STATUSES), distinct=True
+        ),
+        offered_count=Count(
+            "waitlist_entries",
+            filter=Q(
+                waitlist_entries__status="waiting",
+                waitlist_entries__offer_expires_at__isnull=False,
+            ),
+            distinct=True,
+        ),
     )
 
 
@@ -68,12 +78,15 @@ def update_class(class_id: int, data: dict) -> StudioClass:
         if c.status == StudioClass.Status.CANCELLED:
             raise ApiError(409, "CLASS_CANCELLED", "Lớp đã bị hủy.")
         booked = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
-        if "capacity" in data and data["capacity"] < booked:
+        offered = c.waitlist_entries.filter(
+            status="waiting", offer_expires_at__isnull=False
+        ).count()
+        if "capacity" in data and data["capacity"] < booked + offered:
             raise ApiError(
                 422,
                 "VALIDATION_ERROR",
                 "Dữ liệu không hợp lệ.",
-                {"capacity": f"Đã có {booked} người đặt."},
+                {"capacity": f"Đã có {booked + offered} người đặt hoặc đang giữ chỗ."},
             )
         old_capacity = c.capacity
         for key, value in data.items():

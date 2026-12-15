@@ -11,7 +11,10 @@ from core.emails import send_email
 from core.errors import ApiError
 from studio.models import StudioClass
 
-LATE_CANCEL_FREE_WINDOW = timedelta(hours=12)
+FULL_REFUND_NOTICE = timedelta(hours=24)
+PARTIAL_REFUND_NOTICE = timedelta(hours=2)
+WAITLIST_OFFER_BEFORE_START = timedelta(hours=2)
+WAITLIST_OFFER_DURATION = timedelta(minutes=30)
 ATTENDANCE_BEFORE_START = timedelta(minutes=15)
 ATTENDANCE_AFTER_END = timedelta(hours=24)
 NO_SHOW_WINDOW = timedelta(days=30)
@@ -26,7 +29,12 @@ def _lock_class(class_id: int) -> StudioClass:
 
 
 def _lock_user(user_id: int) -> User:
-    return User.objects.select_for_update().get(pk=user_id)
+    return User.objects.select_for_update(no_key=True).get(pk=user_id)
+
+
+def _lock_users(user_ids) -> None:
+    for user_id in sorted(set(user_ids)):
+        _lock_user(user_id)
 
 
 def _class_ctx(c: StudioClass) -> dict:
@@ -39,6 +47,29 @@ def attendance_window_open(c: StudioClass, now) -> bool:
 
 def active_suspension(user_id: int, now) -> MemberSuspension | None:
     return MemberSuspension.objects.filter(user_id=user_id, ends_at__gt=now).first()
+
+
+def held_offer_count(c: StudioClass) -> int:
+    return c.waitlist_entries.filter(
+        status=WaitlistEntry.Status.WAITING, offer_expires_at__isnull=False
+    ).count()
+
+
+def cancellation_refund(credits_paid: int, starts_at, now) -> int:
+    notice = starts_at - now
+    if notice >= FULL_REFUND_NOTICE:
+        return credits_paid
+    if notice >= PARTIAL_REFUND_NOTICE:
+        return credits_paid // 2
+    return 0
+
+
+def cancellation_refund_note(refund: int, credits_paid: int, starts_at, now) -> str:
+    if refund == credits_paid:
+        return f"{refund} buổi đã được hoàn lại vào tài khoản của bạn."
+    if starts_at - now >= PARTIAL_REFUND_NOTICE:
+        return f"{refund}/{credits_paid} buổi đã được hoàn lại theo chính sách hủy lớp."
+    return "Vì bạn hủy trong vòng 2 giờ trước giờ bắt đầu, số buổi đã dùng sẽ không được hoàn lại."
 
 
 def raise_if_suspended(user_id: int, now) -> None:
@@ -67,7 +98,7 @@ def book(user, class_id: int) -> Booking:
         if active.filter(user=user).exists():
             raise ApiError(409, "ALREADY_BOOKED", "Bạn đã đặt lớp này.")
         raise_if_suspended(user.id, now)
-        if active.count() >= c.capacity:
+        if active.count() + held_offer_count(c) >= c.capacity:
             raise ApiError(409, "CLASS_FULL", "Lớp đã hết chỗ.")
         booking = Booking.objects.create(
             user=user, studio_class=c, credits_paid=c.credit_cost, created_at=now
@@ -100,9 +131,12 @@ def cancel_booking(user, booking_id: int) -> Booking:
             raise ApiError(409, "BOOKING_NOT_ACTIVE", "Lượt đặt này không còn hiệu lực.")
         if c.starts_at <= now:
             raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu, không thể hủy.")
-        late = c.starts_at - now < LATE_CANCEL_FREE_WINDOW
-        refund = 0 if late else booking.credits_paid
-        booking.status = Booking.Status.LATE_CANCELLED if late else Booking.Status.CANCELLED
+        refund = cancellation_refund(booking.credits_paid, c.starts_at, now)
+        booking.status = (
+            Booking.Status.LATE_CANCELLED
+            if refund < booking.credits_paid
+            else Booking.Status.CANCELLED
+        )
         booking.cancelled_at = now
         booking.cancel_reason = Booking.CancelReason.MEMBER
         booking.refunded_credits = refund
@@ -119,9 +153,41 @@ def cancel_booking(user, booking_id: int) -> Booking:
                 now,
             )
     booking.studio_class = c
-    send_email("booking_cancelled", user.email, {"user": user, **_class_ctx(c), "booking": booking})
+    send_email(
+        "booking_cancelled",
+        user.email,
+        {
+            "user": user,
+            **_class_ctx(c),
+            "booking": booking,
+            "refund_note": cancellation_refund_note(
+                refund, booking.credits_paid, c.starts_at, now
+            ),
+        },
+    )
     waitlist.send_all(promoted_emails)
     return booking
+
+
+def suspension_supported_at_start(suspension: MemberSuspension) -> bool:
+    since = suspension.starts_at - NO_SHOW_WINDOW
+    return (
+        Booking.objects.filter(
+            user_id=suspension.user_id,
+            status=Booking.Status.NO_SHOW,
+            attendance_marked_at__gte=since,
+            attendance_marked_at__lte=suspension.starts_at,
+        ).count()
+        >= 3
+    )
+
+
+def reconcile_suspension_after_cancelled_no_show(user_id: int, now) -> None:
+    suspension = MemberSuspension.objects.filter(user_id=user_id).first()
+    if suspension is None or suspension.ends_at <= now:
+        return
+    if not suspension_supported_at_start(suspension):
+        suspension.delete()
 
 
 def cancel_class(class_id: int) -> StudioClass:
@@ -139,6 +205,8 @@ def cancel_class(class_id: int) -> StudioClass:
             .filter(studio_class=c, status__in=RESERVED_BOOKING_STATUSES)
             .order_by("user_id")
         )
+        no_show_user_ids = {b.user_id for b in bookings if b.status == Booking.Status.NO_SHOW}
+        _lock_users(b.user_id for b in bookings)
         for b in bookings:
             b.status = Booking.Status.CANCELLED
             b.cancelled_at = now
@@ -152,6 +220,8 @@ def cancel_class(class_id: int) -> StudioClass:
                 f"booking:{b.id}",
                 now,
             )
+        for user_id in sorted(no_show_user_ids):
+            reconcile_suspension_after_cancelled_no_show(user_id, now)
         c.status = StudioClass.Status.CANCELLED
         c.cancelled_at = now
         c.save(update_fields=["status", "cancelled_at"])
@@ -227,6 +297,7 @@ def mark_attendance(actor, class_id: int, booking_id: int, status: str) -> Booki
         booking = Booking.objects.select_for_update().filter(pk=booking_id, studio_class=c).first()
         if booking is None:
             raise ApiError(404, "NOT_FOUND", "Không tìm thấy lượt đặt.")
+        _lock_user(booking.user_id)
         now = clock.now()
         if not attendance_window_open(c, now):
             raise ApiError(
@@ -252,7 +323,11 @@ def mark_attendance(actor, class_id: int, booking_id: int, status: str) -> Booki
 
 def lift_suspension(member_id: int) -> dict:
     with transaction.atomic():
-        member = User.objects.select_for_update().filter(pk=member_id, role=Role.MEMBER).first()
+        member = (
+            User.objects.select_for_update(no_key=True)
+            .filter(pk=member_id, role=Role.MEMBER)
+            .first()
+        )
         if member is None:
             raise ApiError(404, "NOT_FOUND", "Không tìm thấy học viên.")
         deleted, _ = MemberSuspension.objects.filter(user=member).delete()

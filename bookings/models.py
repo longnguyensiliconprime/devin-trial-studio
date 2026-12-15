@@ -90,6 +90,9 @@ class WaitlistEntry(models.Model):
         Booking, on_delete=models.SET_NULL, null=True, blank=True, related_name="waitlist_entries"
     )
     credit_notice_sent_at = models.DateTimeField(null=True, blank=True)
+    offered_at = models.DateTimeField(null=True, blank=True)
+    offer_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    offer_expired_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

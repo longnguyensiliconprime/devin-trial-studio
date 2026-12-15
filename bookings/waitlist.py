@@ -4,7 +4,17 @@ from django.db.models import Count, IntegerField, OuterRef, Subquery
 from billing import credits
 from billing.models import LedgerEntry
 from bookings.models import RESERVED_BOOKING_STATUSES, Booking, WaitlistEntry
-from bookings.services import _class_ctx, _lock_class, active_suspension
+from bookings.services import (
+    WAITLIST_OFFER_BEFORE_START,
+    WAITLIST_OFFER_DURATION,
+    _class_ctx,
+    _lock_class,
+    _lock_user,
+    _lock_users,
+    active_suspension,
+    held_offer_count,
+    raise_if_suspended,
+)
 from core import clock
 from core.emails import send_email
 from core.errors import ApiError
@@ -45,13 +55,14 @@ def join(user, class_id: int) -> WaitlistEntry:
             raise ApiError(
                 409, "ALREADY_WAITLISTED", "Bạn đã ở trong danh sách chờ của lớp này."
             )
-        if active.count() < c.capacity:
+        if active.count() + held_offer_count(c) < c.capacity:
             raise ApiError(409, "CLASS_NOT_FULL", "Lớp vẫn còn chỗ, hãy đặt lớp trực tiếp.")
         entry = WaitlistEntry.objects.create(user=user, studio_class=c, created_at=now)
     return entry_with_position(entry)
 
 
 def leave(user, entry_id: int) -> WaitlistEntry:
+    emails = []
     with transaction.atomic():
         class_id = (
             WaitlistEntry.objects.filter(pk=entry_id, user=user)
@@ -66,11 +77,17 @@ def leave(user, entry_id: int) -> WaitlistEntry:
             raise ApiError(404, "NOT_FOUND", "Không tìm thấy lượt chờ.")
         if entry.status != WaitlistEntry.Status.WAITING:
             raise ApiError(409, "NOT_WAITLISTED", "Bạn không còn trong danh sách chờ.")
+        now = clock.now()
+        had_active_offer = entry.offer_expires_at is not None
         entry.status = WaitlistEntry.Status.LEFT
-        entry.ended_at = clock.now()
-        entry.save(update_fields=["status", "ended_at"])
+        entry.ended_at = now
+        entry.offer_expires_at = None
+        entry.save(update_fields=["status", "ended_at", "offer_expires_at"])
         entry.studio_class = c
         entry.position = None
+        if had_active_offer:
+            emails = promote(c, now)
+    send_all(emails)
     return entry
 
 
@@ -108,15 +125,22 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
     if not entries:
         return []
     user_ids = sorted({e.user_id for e in entries})
+    _lock_users(user_ids)
     accounts = credits.lock_accounts([*lock_user_ids, *user_ids])
     now = clock.now()
     if c.starts_at <= now:
         return []
-    free = c.capacity - c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
+    free = (
+        c.capacity
+        - c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
+        - held_offer_count(c)
+    )
     emails = []
     for entry in entries:
         if free <= 0:
             break
+        if entry.offer_expires_at is not None:
+            continue
         user = entry.user
         ctx = {"user": user, **_class_ctx(c)}
         if active_suspension(user.id, now):
@@ -129,6 +153,23 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
                 entry.credit_notice_sent_at = now
                 entry.save(update_fields=["credit_notice_sent_at"])
                 emails.append(("waitlist_insufficient_credits", user, ctx))
+            continue
+        if c.starts_at - now <= WAITLIST_OFFER_BEFORE_START:
+            entry.offered_at = now
+            entry.offer_expires_at = now + WAITLIST_OFFER_DURATION
+            entry.save(update_fields=["offered_at", "offer_expires_at"])
+            emails.append(
+                (
+                    "waitlist_offer",
+                    user,
+                    {
+                        **ctx,
+                        "entry_id": entry.id,
+                        "expires": clock.format_vi(entry.offer_expires_at),
+                    },
+                )
+            )
+            free -= 1
             continue
         booking = Booking.objects.create(
             user=user, studio_class=c, credits_paid=c.credit_cost, created_at=now
@@ -144,6 +185,79 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
         emails.append(("waitlist_promoted", user, ctx))
         free -= 1
     return emails
+
+
+def accept(user, entry_id: int) -> Booking:
+    with transaction.atomic():
+        class_id = (
+            WaitlistEntry.objects.filter(pk=entry_id, user=user)
+            .values_list("studio_class_id", flat=True)
+            .first()
+        )
+        if class_id is None:
+            raise ApiError(404, "NOT_FOUND", "Không tìm thấy lượt chờ.")
+        c = _lock_class(class_id)
+        entry = WaitlistEntry.objects.select_for_update().filter(pk=entry_id, user=user).first()
+        if entry is None:
+            raise ApiError(404, "NOT_FOUND", "Không tìm thấy lượt chờ.")
+        now = clock.now()
+        if entry.offer_expires_at is not None and entry.offer_expires_at <= now:
+            raise ApiError(409, "OFFER_EXPIRED", "Lượt xác nhận chỗ trống đã hết hạn.")
+        if c.status == StudioClass.Status.CANCELLED:
+            raise ApiError(409, "CLASS_CANCELLED", "Lớp đã bị hủy.")
+        if c.starts_at <= now:
+            raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu.")
+        if entry.status != WaitlistEntry.Status.WAITING:
+            if entry.offer_expired_at is not None:
+                raise ApiError(409, "OFFER_EXPIRED", "Lượt xác nhận chỗ trống đã hết hạn.")
+            raise ApiError(409, "NOT_WAITLISTED", "Bạn không còn trong danh sách chờ.")
+        if entry.offer_expires_at is None:
+            raise ApiError(409, "NO_ACTIVE_OFFER", "Lượt chờ này chưa có chỗ trống để xác nhận.")
+        _lock_user(user.id)
+        raise_if_suspended(user.id, now)
+        reserved = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
+        if reserved + held_offer_count(c) > c.capacity:
+            raise ApiError(409, "CLASS_FULL", "Lớp đã hết chỗ.")
+        booking = Booking.objects.create(
+            user=user, studio_class=c, credits_paid=c.credit_cost, created_at=now
+        )
+        credits.apply(
+            user.id, -c.credit_cost, LedgerEntry.Reason.BOOKING, f"booking:{booking.id}", now
+        )
+        entry.status = WaitlistEntry.Status.PROMOTED
+        entry.booking = booking
+        entry.ended_at = now
+        entry.offer_expires_at = None
+        entry.save(update_fields=["status", "booking", "ended_at", "offer_expires_at"])
+    booking.studio_class = c
+    send_email("booking_confirmed", user.email, {"user": user, **_class_ctx(c)})
+    return booking
+
+
+def expire_offer(entry_id: int, now) -> list | None:
+    with transaction.atomic():
+        class_id = (
+            WaitlistEntry.objects.filter(pk=entry_id)
+            .values_list("studio_class_id", flat=True)
+            .first()
+        )
+        if class_id is None:
+            return None
+        c = _lock_class(class_id)
+        entry = WaitlistEntry.objects.select_for_update().filter(pk=entry_id).first()
+        if (
+            entry is None
+            or entry.status != WaitlistEntry.Status.WAITING
+            or entry.offer_expires_at is None
+            or entry.offer_expires_at > now
+        ):
+            return None
+        entry.status = WaitlistEntry.Status.CLOSED
+        entry.ended_at = now
+        entry.offer_expired_at = now
+        entry.offer_expires_at = None
+        entry.save(update_fields=["status", "ended_at", "offer_expired_at", "offer_expires_at"])
+        return promote(c, now)
 
 
 def send_all(emails) -> None:

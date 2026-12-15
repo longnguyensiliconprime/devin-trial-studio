@@ -31,7 +31,7 @@
       {% if b.obj.cancelled_at %}<div class="muted">Đã hoàn: {{ b.obj.refunded_credits }} buổi</div>{% endif %}
     </div>
     {% if b.can_cancel %}
-    <form method="post" action="/me/bookings/{{ b.obj.id }}/cancel">{% csrf_token %}
+    <form method="get" action="/me/bookings/{{ b.obj.id }}/cancel/confirm">
       <button class="btn danger" type="submit" data-testid="btn-cancel-booking">Hủy đặt</button>
     </form>
     {% endif %}
@@ -48,9 +48,16 @@
       <div class="muted">{{ w.when }} · {{ w.obj.studio_class.instructor.full_name }}</div>
       <div>Vị trí <span data-testid="waitlist-position">{{ w.position }}</span></div>
     </div>
-    <form method="post" action="/me/waitlist/{{ w.obj.id }}/leave">{% csrf_token %}
-      <button class="btn danger" type="submit" data-testid="btn-leave-waitlist">Rời danh sách chờ</button>
-    </form>
+    <div class="actions">
+      {% if w.offer_active %}
+      <form method="post" action="/me/waitlist/{{ w.obj.id }}/accept">{% csrf_token %}
+        <button class="btn" type="submit" data-testid="btn-accept-offer">Xác nhận chỗ</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/me/waitlist/{{ w.obj.id }}/leave">{% csrf_token %}
+        <button class="btn danger" type="submit" data-testid="btn-leave-waitlist">Rời danh sách chờ</button>
+      </form>
+    </div>
   </div>
   {% empty %}<p class="muted">Bạn không ở trong danh sách chờ nào.</p>{% endfor %}
 </div>

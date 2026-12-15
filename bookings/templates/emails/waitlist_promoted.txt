@@ -3,5 +3,5 @@ Xin chào {{ user.full_name }},
 Bạn đã có chỗ trong lớp {{ cls.title }} ({{ when }}) từ danh sách chờ.
 {{ cls.credit_cost }} buổi đã được trừ khỏi tài khoản của bạn.
 
-Bạn có thể hủy trước giờ bắt đầu tại {{ app_base_url }}/me. Hủy trong vòng 12 giờ trước giờ bắt đầu sẽ không được hoàn buổi.
+Bạn có thể hủy trước giờ bắt đầu tại {{ app_base_url }}/me. Hoàn 100% khi hủy ít nhất 24 giờ trước, 50% (làm tròn xuống) khi hủy từ 2 đến dưới 24 giờ trước, và không hoàn trong vòng 2 giờ.
 Studio

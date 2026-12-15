@@ -87,6 +87,18 @@ def test_me_page_buy_and_cancel(member_client, make_class, grant_credits):
     assert not has(resp, "btn-cancel-booking")
 
 
+def test_cancel_confirmation_shows_refund_preview(member_client, make_class, grant_credits):
+    c = make_class(starts_at=clock.now() + timedelta(hours=12), credit_cost=3)
+    grant_credits(member_client.user, 3)
+    member_client.post(f"/classes/{c.id}/book")
+    booking = Booking.objects.get()
+
+    resp = member_client.get(f"/me/bookings/{booking.id}/cancel/confirm")
+    assert resp.status_code == 200
+    assert has(resp, "cancel-refund-preview")
+    assert "1/3 buổi" in html(resp)
+
+
 def test_fakepay_success_lands_on_me(member_client, monkeypatch):
     pack = CreditPack.objects.create(name="Gói 5", credits=5, price_vnd=500000)
     member_client.post(f"/me/packs/{pack.id}/buy")
@@ -209,6 +221,30 @@ def test_waitlist_web_flow(member_client, make_user, make_class, grant_credits):
     member_client.force_login(c.instructor)
     resp = member_client.get("/instructor")
     assert has(resp, "roster-waitlist-row")
+
+
+def test_waitlist_offer_can_be_accepted_from_me_page(
+    client, member_client, make_user, make_class, grant_credits, set_now
+):
+    from bookings import services
+
+    now = clock.now()
+    set_now(now)
+    c = make_class(starts_at=now + timedelta(minutes=90), capacity=1)
+    owner = make_user("member", email="owner@example.com")
+    grant_credits(owner, 1)
+    owner_booking = services.book(owner, c.id)
+    grant_credits(member_client.user, 1)
+    member_client.post(f"/classes/{c.id}/waitlist")
+    services.cancel_booking(owner, owner_booking.id)
+
+    resp = member_client.get("/me")
+    assert has(resp, "btn-accept-offer")
+    entry_id = re.search(r'data-entry-id="(\d+)"', html(resp)).group(1)
+    resp = member_client.post(f"/me/waitlist/{entry_id}/accept", follow=True)
+    assert has(resp, "toast-success")
+    assert credits.balance(member_client.user.id) == 0
+    assert Booking.objects.filter(user=member_client.user, studio_class=c, status="booked").exists()
 
 
 def test_instructor_marks_attendance_from_roster(

@@ -49,6 +49,8 @@ def entry_json(e) -> dict:
         "status": e.status,
         "classId": e.studio_class_id,
         "joinedAt": clock.iso(e.created_at),
+        "offeredAt": clock.iso(e.offered_at),
+        "offerExpiresAt": clock.iso(e.offer_expires_at),
         "class": class_json(e.studio_class),
     }
 
@@ -80,6 +82,12 @@ def leave_waitlist(request, entry_id):
 @permission_classes([IsMember])
 def my_waitlist(request):
     return Response([entry_json(e) for e in waitlist.member_entries(request.user)])
+
+
+@api_view(["POST"])
+@permission_classes([IsMember])
+def accept_waitlist_offer(request, entry_id):
+    return Response(booking_json(waitlist.accept(request.user, entry_id)))
 
 
 @api_view(["GET"])

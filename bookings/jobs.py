@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.db import transaction
 
-from bookings import services
+from bookings import services, waitlist
 from bookings.models import Booking, MemberSuspension, WaitlistEntry
 from core import clock
 from core.emails import send_email
@@ -123,3 +123,22 @@ def send_suspension_emails() -> int:
         if services.deliver_suspension_email(suspension):
             sent += 1
     return sent
+
+
+def expire_waitlist_offers() -> int:
+    now = clock.now()
+    candidates = list(
+        WaitlistEntry.objects.filter(
+            status=WaitlistEntry.Status.WAITING, offer_expires_at__lte=now
+        )
+        .order_by("offer_expires_at", "id")
+        .values_list("id", flat=True)
+    )
+    expired = 0
+    for entry_id in candidates:
+        emails = waitlist.expire_offer(entry_id, now)
+        if emails is None:
+            continue
+        expired += 1
+        waitlist.send_all(emails)
+    return expired

@@ -97,7 +97,8 @@ def vnd(amount: int) -> str:
 def class_view(c, booked_ids=frozenset(), waitlist_positions=None) -> dict:
     now = clock.now()
     cancelled = c.status == StudioClass.Status.CANCELLED
-    spots = 0 if cancelled else max(c.capacity - c.booked_count, 0)
+    offered = getattr(c, "offered_count", 0) or 0
+    spots = 0 if cancelled else max(c.capacity - c.booked_count - offered, 0)
     return {
         "obj": c,
         "when": clock.format_vi(c.starts_at),
@@ -196,6 +197,18 @@ def leave_class_waitlist(request, entry_id):
     return redirect("/me")
 
 
+@require_POST
+@role_required(Role.MEMBER)
+def accept_waitlist_offer(request, entry_id):
+    try:
+        booking = waitlist.accept(request.user, entry_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, f"Đã xác nhận chỗ trong lớp {booking.studio_class.title}.")
+    return redirect("/me")
+
+
 @role_required(Role.MEMBER)
 def me_page(request):
     account = CreditAccount.objects.filter(user=request.user).first()
@@ -217,7 +230,12 @@ def me_page(request):
         for p in CreditPack.objects.filter(is_active=True).order_by("price_vnd", "id")
     ]
     waiting = [
-        {"obj": e, "when": clock.format_vi(e.studio_class.starts_at), "position": e.position}
+        {
+            "obj": e,
+            "when": clock.format_vi(e.studio_class.starts_at),
+            "position": e.position,
+            "offer_active": bool(e.offer_expires_at and e.offer_expires_at > now),
+        }
         for e in waitlist.member_entries(request.user)
     ]
     ctx = {
@@ -241,6 +259,32 @@ def buy_pack(request, pack_id):
     return redirect(f"/fakepay/{checkout.id}")
 
 
+@role_required(Role.MEMBER)
+def confirm_cancel_my_booking(request, booking_id):
+    booking = (
+        Booking.objects.filter(pk=booking_id, user=request.user)
+        .select_related("studio_class", "studio_class__instructor")
+        .first()
+    )
+    now = clock.now()
+    if (
+        booking is None
+        or booking.status != Booking.Status.BOOKED
+        or booking.studio_class.starts_at <= now
+    ):
+        messages.error(request, "Không thể hủy lượt đặt này.")
+        return redirect("/me")
+    refund = bookings.cancellation_refund(
+        booking.credits_paid, booking.studio_class.starts_at, now
+    )
+    ctx = {
+        "booking": booking,
+        "when": clock.format_vi(booking.studio_class.starts_at),
+        "refund": refund,
+    }
+    return render(request, "web/cancel_booking.html", ctx)
+
+
 @require_POST
 @role_required(Role.MEMBER)
 def cancel_my_booking(request, booking_id):
@@ -249,10 +293,11 @@ def cancel_my_booking(request, booking_id):
     except ApiError as exc:
         messages.error(request, exc.message)
     else:
-        if booking.refunded_credits:
-            detail = f"Hoàn {booking.refunded_credits} buổi."
+        notice = booking.studio_class.starts_at - booking.cancelled_at
+        if booking.refunded_credits or notice >= bookings.PARTIAL_REFUND_NOTICE:
+            detail = f"Hoàn {booking.refunded_credits}/{booking.credits_paid} buổi."
         else:
-            detail = "Hủy trong vòng 12 giờ nên không được hoàn buổi."
+            detail = "Hủy trong vòng 2 giờ nên không được hoàn buổi."
         messages.success(request, f"Đã hủy đặt lớp {booking.studio_class.title}. {detail}")
     return redirect("/me")
 

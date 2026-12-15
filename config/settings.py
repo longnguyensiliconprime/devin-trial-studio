@@ -113,6 +113,7 @@ BACKGROUND_JOBS = [
     "billing.services.expire_checkouts",
     "bookings.jobs.send_reminders",
     "bookings.jobs.close_started_waitlists",
+    "bookings.jobs.expire_waitlist_offers",
     "bookings.jobs.mark_unmarked_attended",
     "bookings.jobs.send_suspension_emails",
 ]

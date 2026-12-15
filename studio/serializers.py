@@ -35,6 +35,11 @@ def class_json(c) -> dict:
     booked = getattr(c, "booked_count", None)
     if booked is None:
         booked = c.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).count()
+    offered = getattr(c, "offered_count", None)
+    if offered is None:
+        offered = c.waitlist_entries.filter(
+            status="waiting", offer_expires_at__isnull=False
+        ).count()
     cancelled = c.status == "cancelled"
     return {
         "id": c.id,
@@ -48,6 +53,6 @@ def class_json(c) -> dict:
         "capacity": c.capacity,
         "creditCost": c.credit_cost,
         "bookedCount": booked,
-        "spotsLeft": 0 if cancelled else max(c.capacity - booked, 0),
+        "spotsLeft": 0 if cancelled else max(c.capacity - booked - offered, 0),
         "status": c.status,
     }
