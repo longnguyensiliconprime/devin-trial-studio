@@ -50,6 +50,7 @@ def pay_page(request, checkout_id):
     checkout = get_object_or_404(Checkout.objects.select_related("pack"), pk=checkout_id)
     if request.method == "POST":
         succeeded = request.POST.get("result") == "success"
+        was_pending = checkout.status == Checkout.Status.PENDING
         try:
             status = send_event(checkout, succeeded)
         except OSError:
@@ -58,7 +59,9 @@ def pay_page(request, checkout_id):
         checkout.refresh_from_db()
         if status != 200:
             messages.error(request, "FakePay: không gửi được thông báo thanh toán.")
-        elif checkout.status == Checkout.Status.PAID:
+        elif not was_pending:
+            messages.error(request, "Giao dịch này đã được xử lý trước đó.")
+        elif succeeded and checkout.status == Checkout.Status.PAID:
             messages.success(
                 request, f"Thanh toán thành công. Đã cộng {checkout.credits} buổi vào tài khoản."
             )

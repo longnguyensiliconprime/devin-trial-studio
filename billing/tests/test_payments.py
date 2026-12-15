@@ -165,3 +165,7 @@ def test_fakepay_page_sends_signed_webhook(client, member, pack, monkeypatch):
     resp = client.post(co["payUrl"], {"result": "success"}, follow=True)
     assert 'data-testid="toast-success"' in resp.content.decode()
     assert balance(member) == 10
+    resp = client.post(co["payUrl"], {"result": "fail"}, follow=True)
+    page = resp.content.decode()
+    assert 'data-testid="toast-error"' in page and 'data-testid="toast-success"' not in page
+    assert balance(member) == 10
