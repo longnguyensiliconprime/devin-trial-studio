@@ -61,8 +61,10 @@ def test_book_from_classes_page(member_client, make_class, grant_credits):
 
 def test_anonymous_booking_redirects_to_login(client, make_class):
     c = make_class()
-    resp = client.post(f"/classes/{c.id}/book")
-    assert resp.status_code == 302 and resp["Location"].startswith("/login")
+    resp = client.post(f"/classes/{c.id}/book", {"next": "/classes?start=2026-03-09"})
+    assert resp.status_code == 302
+    assert resp["Location"] == "/login?next=%2Fclasses%3Fstart%3D2026-03-09"
+    assert client.post(f"/classes/{c.id}/book")["Location"] == "/login"
 
 
 def test_me_page_buy_and_cancel(member_client, make_class, grant_credits):
@@ -104,7 +106,7 @@ def test_fakepay_success_lands_on_me(member_client, monkeypatch):
 
 
 def test_role_pages_are_protected(client, make_user):
-    assert client.get("/me")["Location"] == "/login?next=/me"
+    assert client.get("/me")["Location"] == "/login?next=%2Fme"
     client.force_login(make_user(email="m@example.com"))
     assert client.get("/admin")["Location"] == "/classes"
     assert client.get("/")["Location"] == "/classes"

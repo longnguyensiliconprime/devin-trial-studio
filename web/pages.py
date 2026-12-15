@@ -5,7 +5,7 @@ from functools import wraps
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_POST
 
 from accounts import services as accounts
@@ -50,7 +50,11 @@ def role_required(role):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             if not request.user.is_authenticated:
-                return redirect(f"/login?next={request.path}")
+                # A POST action cannot be replayed after login; return to the page it came from.
+                target = (
+                    request.get_full_path() if request.method == "GET" else posted_next(request)
+                )
+                return redirect(f"/login?{urlencode({'next': target})}" if target else "/login")
             if request.user.role != role:
                 messages.error(request, "Bạn không có quyền truy cập trang này.")
                 return redirect(home_for(request.user))
@@ -65,11 +69,15 @@ def home_for(user) -> str:
     return {Role.ADMIN: "/admin", Role.INSTRUCTOR: "/instructor"}.get(user.role, "/classes")
 
 
-def back(request, default: str):
+def posted_next(request) -> str:
     target = request.POST.get("next", "")
     if url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
-        return redirect(target)
-    return redirect(default)
+        return target
+    return ""
+
+
+def back(request, default: str):
+    return redirect(posted_next(request) or default)
 
 
 def errors_text(errors) -> str:
