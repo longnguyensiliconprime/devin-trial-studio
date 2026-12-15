@@ -14,7 +14,9 @@ A member cancellation with anything less than a full refund becomes `late_cancel
 All member cancellations free the spot immediately, subject to the waitlist-offer rule in
 [docs/spec/f1-waitlist.md](f1-waitlist.md). Studio cancellations always remain full refunds.
 The web cancel confirmation shows the refund that will apply in
-`data-testid="cancel-refund-preview"`.
+`data-testid="cancel-refund-preview"`. If a refund boundary passes while that form is open,
+the member is shown the lower updated amount and must confirm again; the API keeps its normal
+cancellation behavior.
 `GET /api/me/bookings` shows every booking's status (`booked`, `cancelled`, `late_cancelled`, `attended`, `no_show`) and `refundedCredits`.
 
 ## Attendance

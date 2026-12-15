@@ -86,7 +86,7 @@ def leave(user, entry_id: int) -> WaitlistEntry:
         entry.studio_class = c
         entry.position = None
         if had_active_offer:
-            emails = promote(c, now)
+            emails = promote(c, now, force_offer=True)
     send_all(emails)
     return entry
 
@@ -112,7 +112,7 @@ def class_line(class_or_id) -> list[WaitlistEntry]:
     )
 
 
-def promote(c: StudioClass, now, lock_user_ids=()) -> list:
+def promote(c: StudioClass, now, lock_user_ids=(), force_offer=False) -> list:
     """Promote waiting members into newly free spots. The caller must hold the class row lock."""
     if c.status != StudioClass.Status.SCHEDULED or c.starts_at <= now:
         return []
@@ -154,7 +154,7 @@ def promote(c: StudioClass, now, lock_user_ids=()) -> list:
                 entry.save(update_fields=["credit_notice_sent_at"])
                 emails.append(("waitlist_insufficient_credits", user, ctx))
             continue
-        if c.starts_at - now <= WAITLIST_OFFER_BEFORE_START:
+        if force_offer or c.starts_at - now <= WAITLIST_OFFER_BEFORE_START:
             entry.offered_at = now
             entry.offer_expires_at = now + WAITLIST_OFFER_DURATION
             entry.save(update_fields=["offered_at", "offer_expires_at"])
@@ -257,7 +257,7 @@ def expire_offer(entry_id: int, now) -> list | None:
         entry.offer_expired_at = now
         entry.offer_expires_at = None
         entry.save(update_fields=["status", "ended_at", "offer_expired_at", "offer_expires_at"])
-        return promote(c, now)
+        return promote(c, now, force_offer=True)
 
 
 def send_all(emails) -> None:

@@ -259,13 +259,27 @@ def buy_pack(request, pack_id):
     return redirect(f"/fakepay/{checkout.id}")
 
 
-@role_required(Role.MEMBER)
-def confirm_cancel_my_booking(request, booking_id):
-    booking = (
-        Booking.objects.filter(pk=booking_id, user=request.user)
+def cancel_confirmation_context(booking, now):
+    return {
+        "booking": booking,
+        "when": clock.format_vi(booking.studio_class.starts_at),
+        "refund": bookings.cancellation_refund(
+            booking.credits_paid, booking.studio_class.starts_at, now
+        ),
+    }
+
+
+def cancel_confirmation_booking(user, booking_id):
+    return (
+        Booking.objects.filter(pk=booking_id, user=user)
         .select_related("studio_class", "studio_class__instructor")
         .first()
     )
+
+
+@role_required(Role.MEMBER)
+def confirm_cancel_my_booking(request, booking_id):
+    booking = cancel_confirmation_booking(request.user, booking_id)
     now = clock.now()
     if (
         booking is None
@@ -274,24 +288,32 @@ def confirm_cancel_my_booking(request, booking_id):
     ):
         messages.error(request, "Không thể hủy lượt đặt này.")
         return redirect("/me")
-    refund = bookings.cancellation_refund(
-        booking.credits_paid, booking.studio_class.starts_at, now
-    )
-    ctx = {
-        "booking": booking,
-        "when": clock.format_vi(booking.studio_class.starts_at),
-        "refund": refund,
-    }
-    return render(request, "web/cancel_booking.html", ctx)
+    return render(request, "web/cancel_booking.html", cancel_confirmation_context(booking, now))
 
 
 @require_POST
 @role_required(Role.MEMBER)
 def cancel_my_booking(request, booking_id):
+    raw_expected = request.POST.get("expectedRefund")
     try:
-        booking = bookings.cancel_booking(request.user, booking_id)
+        expected_refund = int(raw_expected) if raw_expected is not None else None
+    except ValueError:
+        expected_refund = None
+    try:
+        booking = bookings.cancel_booking(
+            request.user, booking_id, expected_refund=expected_refund
+        )
     except ApiError as exc:
         messages.error(request, exc.message)
+        if exc.code == "REFUND_CHANGED":
+            booking = cancel_confirmation_booking(request.user, booking_id)
+            now = clock.now()
+            if booking is not None and booking.status == Booking.Status.BOOKED:
+                return render(
+                    request,
+                    "web/cancel_booking.html",
+                    cancel_confirmation_context(booking, now),
+                )
     else:
         notice = booking.studio_class.starts_at - booking.cancelled_at
         if booking.refunded_credits or notice >= bookings.PARTIAL_REFUND_NOTICE:

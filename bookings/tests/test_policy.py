@@ -213,6 +213,60 @@ def test_waitlist_offer_expiry_rotates_and_late_accept_fails(
     assert subjects().count("Có chỗ trống — xác nhận trong 30 phút") == 2
 
 
+def offer_setup(auth, make_class, grant_credits):
+    owner = auth("member")
+    first = auth("member", email=f"first-{owner.user.id}@example.com")
+    second = auth("member", email=f"second-{owner.user.id}@example.com")
+    c = make_class(starts_at=NOW + timedelta(minutes=90), capacity=1)
+    for client in (owner, first, second):
+        grant_credits(client.user, 1)
+    booking_id = book(owner, c).json()["id"]
+    first_entry_id = first.post(f"/api/classes/{c.id}/waitlist").json()["entryId"]
+    second_entry_id = second.post(f"/api/classes/{c.id}/waitlist").json()["entryId"]
+    owner.delete(f"/api/bookings/{booking_id}")
+    return c, first_entry_id, second_entry_id, first, second
+
+
+def test_expired_offer_rotation_stays_an_offer_after_postponement(
+    auth, make_class, grant_credits, set_now
+):
+    set_now(NOW)
+    c, first_entry_id, second_entry_id, first, second = offer_setup(
+        auth, make_class, grant_credits
+    )
+    new_start = NOW + timedelta(hours=4)
+    resp = auth("admin").patch(f"/api/admin/classes/{c.id}", {"startsAt": new_start.isoformat()})
+    assert resp.status_code == 200
+
+    set_now(NOW + timedelta(minutes=31))
+    assert expire_waitlist_offers() == 1
+    assert WaitlistEntry.objects.get(pk=first_entry_id).status == "closed"
+    second_entry = WaitlistEntry.objects.get(pk=second_entry_id)
+    assert second_entry.status == "waiting"
+    assert second_entry.offer_expires_at == NOW + timedelta(minutes=61)
+    assert second_entry.booking is None
+    assert credits.balance(second.user.id) == 1
+
+
+def test_leaving_offer_rotation_stays_an_offer_after_postponement(
+    auth, make_class, grant_credits, set_now
+):
+    set_now(NOW)
+    c, first_entry_id, second_entry_id, first, second = offer_setup(
+        auth, make_class, grant_credits
+    )
+    new_start = NOW + timedelta(hours=4)
+    resp = auth("admin").patch(f"/api/admin/classes/{c.id}", {"startsAt": new_start.isoformat()})
+    assert resp.status_code == 200
+
+    assert first.delete(f"/api/waitlist/{first_entry_id}").status_code == 200
+    second_entry = WaitlistEntry.objects.get(pk=second_entry_id)
+    assert second_entry.status == "waiting"
+    assert second_entry.offer_expires_at == NOW + timedelta(minutes=30)
+    assert second_entry.booking is None
+    assert credits.balance(second.user.id) == 1
+
+
 def test_offer_acceptance_checks_credits_and_suspension_at_acceptance(
     auth, make_class, grant_credits, set_now
 ):

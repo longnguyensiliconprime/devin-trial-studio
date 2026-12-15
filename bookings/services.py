@@ -113,7 +113,7 @@ def book(user, class_id: int) -> Booking:
     return booking
 
 
-def cancel_booking(user, booking_id: int) -> Booking:
+def cancel_booking(user, booking_id: int, expected_refund: int | None = None) -> Booking:
     with transaction.atomic():
         class_id = (
             Booking.objects.filter(pk=booking_id, user=user)
@@ -132,6 +132,13 @@ def cancel_booking(user, booking_id: int) -> Booking:
         if c.starts_at <= now:
             raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu, không thể hủy.")
         refund = cancellation_refund(booking.credits_paid, c.starts_at, now)
+        if expected_refund is not None and refund < expected_refund:
+            raise ApiError(
+                409,
+                "REFUND_CHANGED",
+                "Số buổi hoàn đã thay đổi, vui lòng xác nhận lại.",
+                extra={"refundedCredits": refund},
+            )
         booking.status = (
             Booking.Status.LATE_CANCELLED
             if refund < booking.credits_paid

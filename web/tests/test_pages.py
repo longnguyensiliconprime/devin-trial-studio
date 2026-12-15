@@ -99,6 +99,38 @@ def test_cancel_confirmation_shows_refund_preview(member_client, make_class, gra
     assert "1/3 buổi" in html(resp)
 
 
+def test_cancel_confirmation_requires_reconfirmation_when_refund_falls(
+    member_client, make_class, grant_credits, set_now
+):
+    initial = clock.now()
+    set_now(initial)
+    c = make_class(starts_at=initial + timedelta(hours=2, seconds=1), credit_cost=2)
+    grant_credits(member_client.user, 2)
+    member_client.post(f"/classes/{c.id}/book")
+    booking = Booking.objects.get()
+
+    resp = member_client.get(f"/me/bookings/{booking.id}/cancel/confirm")
+    assert "1/2 buổi" in html(resp)
+    set_now(initial + timedelta(seconds=2))
+    resp = member_client.post(
+        f"/me/bookings/{booking.id}/cancel", {"expectedRefund": "1"}
+    )
+    assert resp.status_code == 200
+    assert has(resp, "cancel-refund-preview")
+    assert "0/2 buổi" in html(resp)
+    booking.refresh_from_db()
+    assert booking.status == "booked"
+    assert credits.balance(member_client.user.id) == 0
+
+    resp = member_client.post(
+        f"/me/bookings/{booking.id}/cancel", {"expectedRefund": "0"}, follow=True
+    )
+    assert has(resp, "toast-success")
+    booking.refresh_from_db()
+    assert booking.status == "late_cancelled"
+    assert booking.refunded_credits == 0
+
+
 def test_fakepay_success_lands_on_me(member_client, monkeypatch):
     pack = CreditPack.objects.create(name="Gói 5", credits=5, price_vnd=500000)
     member_client.post(f"/me/packs/{pack.id}/buy")

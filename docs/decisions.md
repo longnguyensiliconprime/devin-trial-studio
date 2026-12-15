@@ -163,8 +163,11 @@ No other libraries are used.
   the accept action, and documents the authenticated API endpoint. Accepting is treated as a
   booking action and returns 200 with the booking representation. The normal rule against
   booking a started class still applies when the 30-minute window extends past the start time.
-- The expiry job closes an unanswered entry before looking for the next member. As with leaving,
-  that member may join the same line again later, but only at the back.
+- The expiry job closes an unanswered entry before looking for the next member. Rotation of an
+  existing offer (by expiry or by the holder leaving) always makes another offer, even if the
+  class was postponed beyond the 2-hour cutoff; the time-based offer/auto-book choice applies
+  only to newly freed spots. As with leaving, that member may join the same line again later,
+  but only at the back.
 
 ## Cancellation, attendance and no-shows (F2)
 - The 24-hour and 2-hour refund boundaries are inclusive: exactly 24 hours before start is a
@@ -172,7 +175,10 @@ No other libraries are used.
   hours refunds zero. Any partial or zero-refund member cancellation uses status
   `late_cancelled`; only a full-refund member cancellation uses `cancelled`. The refund amount
   is stored on the booking, and pre-F2 cancelled bookings are backfilled as fully refunded
-  because all pre-F2 cancellations were.
+  because all pre-F2 cancellations were. The web confirmation carries the previewed amount as
+  an expectation checked inside the cancellation transaction; a lower authoritative refund
+  leaves the booking unchanged and redisplays the updated amount for reconfirmation. Direct API
+  cancellation does not use that expectation.
 - `attended` and `no_show` are terminal attendance states; once marked they cannot be changed.
   They still count as occupied spots (a booking is not a cancellation), so capacity cannot be
   re-sold in the pre-start part of the attendance window.
