@@ -96,6 +96,7 @@ def confirm_password_reset(raw_token: str, new_password: str) -> User:
         user = token.user
         user.set_password(new_password)
         user.save(update_fields=["password"])
+        AuthToken.objects.filter(user=user).delete()
     return user
 
 

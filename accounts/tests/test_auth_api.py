@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from django.core import mail
 
+from accounts.services import issue_token
 from core import clock
 
 pytestmark = pytest.mark.django_db
@@ -96,7 +97,8 @@ def _link_token(message):
 
 
 def test_password_reset_flow(api, make_user, settings, set_now):
-    make_user(email="a@example.com")
+    user = make_user(email="a@example.com")
+    old_token = issue_token(user)
     assert api.post("/api/auth/password-reset", {"email": "a@example.com"}).status_code == 202
     assert api.post("/api/auth/password-reset", {"email": "x@example.com"}).status_code == 202
     assert [m.subject for m in mail.outbox] == ["Đặt lại mật khẩu"]
@@ -109,6 +111,8 @@ def test_password_reset_flow(api, make_user, settings, set_now):
     assert resp.json()["error"]["code"] == "INVALID_TOKEN"
     login = {"email": "a@example.com", "password": "brand-new-pass"}
     assert api.post("/api/auth/login", login, format="json").status_code == 200
+    resp = api.get("/api/me", HTTP_AUTHORIZATION=f"Bearer {old_token}")
+    assert resp.status_code == 401
 
 
 def test_password_reset_expires_after_60_minutes(api, make_user, set_now):
