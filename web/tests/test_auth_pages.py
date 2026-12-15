@@ -30,3 +30,13 @@ def test_login_page_error_and_success(client, make_user):
     assert 'data-testid="error-message"' in resp.content.decode()
     resp = client.post("/login", {"email": "u@example.com", "password": "password-123"})
     assert resp.status_code == 302
+
+
+def test_login_ignores_external_next(client, make_user):
+    make_user(email="u@example.com", password="password-123")
+    creds = {"email": "u@example.com", "password": "password-123"}
+    resp = client.post("/login?next=https://evil.example/x", creds)
+    assert resp.status_code == 302
+    assert "evil.example" not in resp["Location"]
+    client.logout()
+    assert client.post("/login?next=/somewhere", creds)["Location"] == "/somewhere"

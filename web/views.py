@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth import login as django_login
 from django.contrib.auth import logout as django_logout
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from accounts import services
@@ -11,6 +12,15 @@ from core.errors import ApiError
 
 def home_for(user) -> str:
     return "/"
+
+
+def safe_next(request) -> str | None:
+    target = request.GET.get("next")
+    if target and url_has_allowed_host_and_scheme(
+        target, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return target
+    return None
 
 
 def first_error(errors) -> str:
@@ -44,7 +54,7 @@ def login_view(request):
             return render(request, "web/auth_form.html", ctx, status=400)
         django_login(request, user)
         messages.success(request, "Đăng nhập thành công.")
-        return redirect(request.GET.get("next") or home_for(user))
+        return redirect(safe_next(request) or home_for(user))
     return render(request, "web/auth_form.html", ctx)
 
 
