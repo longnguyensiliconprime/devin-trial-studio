@@ -37,6 +37,10 @@ def today() -> date:
     return to_studio(now()).date()
 
 
+def iso(dt: datetime | None) -> str | None:
+    return to_studio(dt).isoformat() if dt else None
+
+
 def format_vi(dt: datetime) -> str:
     """Format like "Thứ Bảy, 14/03/2026 lúc 07:00" in the studio timezone."""
     local = to_studio(dt)

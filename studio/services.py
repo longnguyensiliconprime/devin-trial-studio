@@ -1,0 +1,97 @@
+from datetime import date, datetime, time, timedelta
+
+from django.db import transaction
+from django.db.models import Count, Q
+
+from core import clock
+from core.errors import ApiError
+from studio.models import StudioClass
+from studio.serializers import FIELD_MAP
+
+MAX_RANGE_DAYS = 62
+
+
+def with_counts(qs=None):
+    qs = qs if qs is not None else StudioClass.objects.all()
+    return qs.select_related("instructor").annotate(
+        booked_count=Count("bookings", filter=Q(bookings__status="booked"))
+    )
+
+
+def day_range(start: date, end: date) -> tuple[datetime, datetime]:
+    tz = clock.studio_tz()
+    return (
+        datetime.combine(start, time.min, tzinfo=tz),
+        datetime.combine(end + timedelta(days=1), time.min, tzinfo=tz),
+    )
+
+
+def parse_range(raw_from: str | None, raw_to: str | None) -> tuple[date, date]:
+    fields = {}
+    today = clock.today()
+    try:
+        start = date.fromisoformat(raw_from) if raw_from else today
+    except ValueError:
+        fields["from"] = "YYYY-MM-DD"
+    try:
+        end = date.fromisoformat(raw_to) if raw_to else None
+    except ValueError:
+        fields["to"] = "YYYY-MM-DD"
+    if not fields:
+        end = end or start + timedelta(days=6)
+        if end < start:
+            fields["to"] = "must not be before from"
+        elif (end - start).days >= MAX_RANGE_DAYS:
+            fields["to"] = f"range is limited to {MAX_RANGE_DAYS} days"
+    if fields:
+        raise ApiError(422, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", fields)
+    return start, end
+
+
+def classes_between(start: date, end: date):
+    lo, hi = day_range(start, end)
+    return with_counts().filter(starts_at__gte=lo, starts_at__lt=hi).order_by("starts_at", "id")
+
+
+def create_class(data: dict) -> StudioClass:
+    return StudioClass.objects.create(**{FIELD_MAP[k]: v for k, v in data.items()})
+
+
+def update_class(class_id: int, data: dict) -> StudioClass:
+    with transaction.atomic():
+        c = StudioClass.objects.select_for_update().filter(pk=class_id).first()
+        if c is None:
+            raise ApiError(404, "NOT_FOUND", "Không tìm thấy lớp.")
+        if c.status == StudioClass.Status.CANCELLED:
+            raise ApiError(409, "CLASS_CANCELLED", "Lớp đã bị hủy.")
+        booked = c.bookings.filter(status="booked").count()
+        if "capacity" in data and data["capacity"] < booked:
+            raise ApiError(
+                422,
+                "VALIDATION_ERROR",
+                "Dữ liệu không hợp lệ.",
+                {"capacity": f"Đã có {booked} người đặt."},
+            )
+        for key, value in data.items():
+            setattr(c, FIELD_MAP[key], value)
+        c.save()
+    return c
+
+
+def delete_class(class_id: int) -> None:
+    with transaction.atomic():
+        c = StudioClass.objects.select_for_update().filter(pk=class_id).first()
+        if c is None:
+            raise ApiError(404, "NOT_FOUND", "Không tìm thấy lớp.")
+        if c.bookings.filter(status="booked").exists():
+            raise ApiError(
+                409, "CLASS_HAS_BOOKINGS", "Lớp đã có người đặt, hãy hủy lớp thay vì xóa."
+            )
+        c.delete()
+
+
+def instructor_upcoming(instructor):
+    now = clock.now()
+    qs = with_counts(StudioClass.objects.filter(instructor=instructor))
+    qs = qs.filter(starts_at__gte=now - timedelta(minutes=240)).order_by("starts_at", "id")
+    return [c for c in qs if c.ends_at > now]

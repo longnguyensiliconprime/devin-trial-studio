@@ -44,7 +44,11 @@ API client ──JSON────▶ /api (DRF views, bearer tokens) ───�
 ```
 
 - One Django project (`config`) with apps: `core` (clock, errors, permissions, email, jobs,
-  test hooks), `accounts` (users, tokens, auth).
+  test hooks), `accounts` (users, tokens, auth), `studio` (classes), `billing` (packs,
+  checkouts, FakePay, signed webhook, credit ledger), `bookings` (book/cancel, refunds).
+- Credits are only granted by the HMAC-signed FakePay webhook (`/fakepay/{id}` is a fake
+  provider page that posts it). Capacity and balances are protected by row locks taken in a
+  fixed order (class, then credit account).
 - Business rules live in each app's `services.py`; API views and web views are thin wrappers
   around them.
 - Time always comes from `core.clock.now()`, which honours the `/__test/clock` override.
