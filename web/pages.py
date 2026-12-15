@@ -110,6 +110,9 @@ def class_view(c, booked_ids=frozenset()) -> dict:
 # ---- member ----
 
 
+WEEK_MARGIN = timedelta(days=14)
+
+
 def classes_page(request):
     today = clock.today()
     try:
@@ -117,6 +120,8 @@ def classes_page(request):
             date.fromisoformat(request.GET.get("start", "")) if request.GET.get("start") else today
         )
     except ValueError:
+        start = today
+    if not date.min + WEEK_MARGIN <= start <= date.max - WEEK_MARGIN:
         start = today
     end = start + timedelta(days=6)
     booked_ids = set()

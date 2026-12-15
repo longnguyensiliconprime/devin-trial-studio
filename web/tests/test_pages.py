@@ -169,3 +169,10 @@ def test_instructor_page_shows_roster(client, make_user, make_class, grant_credi
     client.force_login(inst)
     resp = client.get("/instructor")
     assert html(resp).count('data-testid="roster-row"') == 1 and "Mai" in html(resp)
+
+
+@pytest.mark.parametrize("start", ["garbage", "9999-12-30", "0001-01-01"])
+def test_classes_page_bad_start_falls_back_to_this_week(client, start):
+    resp = client.get(f"/classes?start={start}")
+    assert resp.status_code == 200
+    assert resp.context["start"] == clock.today()
