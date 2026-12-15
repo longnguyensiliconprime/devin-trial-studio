@@ -109,13 +109,13 @@ def handle_webhook(raw_body: bytes, signature: str | None) -> str:
             checkout.completed_at = now
             checkout.save(update_fields=["status", "completed_at"])
             outcome = "expired"
+        elif event["amountVnd"] != checkout.amount_vnd:
+            outcome = "amount_mismatch"
         elif event["type"] == "checkout.failed":
             checkout.status = Checkout.Status.FAILED
             checkout.completed_at = now
             checkout.save(update_fields=["status", "completed_at"])
             outcome = "failed"
-        elif event["amountVnd"] != checkout.amount_vnd:
-            outcome = "amount_mismatch"
         else:
             credits.apply(
                 checkout.user_id,

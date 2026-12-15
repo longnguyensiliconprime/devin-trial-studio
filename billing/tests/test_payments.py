@@ -105,6 +105,10 @@ def test_amount_mismatch_grants_nothing(client, member, pack):
     assert deliver(client, event(co["checkoutId"], amount=1000)).status_code == 200
     assert balance(member) == 0
     assert PaymentEvent.objects.get().outcome == "amount_mismatch"
+    deliver(client, event(co["checkoutId"], type_="checkout.failed", amount=1, event_id="evt_2"))
+    assert Checkout.objects.get().status == "pending"
+    deliver(client, event(co["checkoutId"], event_id="evt_3"))
+    assert balance(member) == pack["credits"]
 
 
 def test_failed_webhook(client, member, pack):
