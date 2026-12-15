@@ -38,6 +38,22 @@
   {% empty %}<p class="muted">Bạn chưa đặt lớp nào.</p>{% endfor %}
 </div>
 
+<h2>Danh sách chờ</h2>
+<div class="card">
+  {% for w in waitlist %}
+  <div class="row" data-testid="waitlist-row" data-entry-id="{{ w.obj.id }}">
+    <div class="info">
+      <div class="title">{{ w.obj.studio_class.title }}</div>
+      <div class="muted">{{ w.when }} · {{ w.obj.studio_class.instructor.full_name }}</div>
+      <div>Vị trí <span data-testid="waitlist-position">{{ w.position }}</span></div>
+    </div>
+    <form method="post" action="/me/waitlist/{{ w.obj.id }}/leave">{% csrf_token %}
+      <button class="btn danger" type="submit" data-testid="btn-leave-waitlist">Rời danh sách chờ</button>
+    </form>
+  </div>
+  {% empty %}<p class="muted">Bạn không ở trong danh sách chờ nào.</p>{% endfor %}
+</div>
+
 <h2>Lịch sử buổi tập</h2>
 <div class="card">
   {% if ledger %}

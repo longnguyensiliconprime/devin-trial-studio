@@ -15,6 +15,7 @@ from billing import services as billing
 from billing.models import CreditAccount, CreditPack, LedgerEntry
 from billing.views import PackSerializer
 from bookings import services as bookings
+from bookings import waitlist
 from bookings.models import Booking
 from core import clock
 from core.errors import ApiError
@@ -93,7 +94,7 @@ def vnd(amount: int) -> str:
     return f"{amount:,}".replace(",", ".") + " ₫"
 
 
-def class_view(c, booked_ids=frozenset()) -> dict:
+def class_view(c, booked_ids=frozenset(), waitlist_positions=None) -> dict:
     now = clock.now()
     cancelled = c.status == StudioClass.Status.CANCELLED
     spots = 0 if cancelled else max(c.capacity - c.booked_count, 0)
@@ -104,6 +105,7 @@ def class_view(c, booked_ids=frozenset()) -> dict:
         "cancelled": cancelled,
         "started": c.starts_at <= now,
         "booked_by_me": c.id in booked_ids,
+        "waitlist_position": (waitlist_positions or {}).get(c.id),
     }
 
 
@@ -125,18 +127,22 @@ def classes_page(request):
         start = today
     end = start + timedelta(days=6)
     booked_ids = set()
+    waitlist_positions = {}
     if request.user.is_authenticated and request.user.role == Role.MEMBER:
         booked_ids = set(
             Booking.objects.filter(user=request.user, status=Booking.Status.BOOKED).values_list(
                 "studio_class_id", flat=True
             )
         )
+        waitlist_positions = {
+            e.studio_class_id: e.position for e in waitlist.member_entries(request.user)
+        }
     days = []
     for c in studio.classes_between(start, end):
         day = clock.to_studio(c.starts_at).date()
         if not days or days[-1]["date"] != day:
             days.append({"date": day, "label": clock.WEEKDAYS_VI[day.weekday()], "classes": []})
-        days[-1]["classes"].append(class_view(c, booked_ids))
+        days[-1]["classes"].append(class_view(c, booked_ids, waitlist_positions))
     ctx = {
         "days": days,
         "start": start,
@@ -161,6 +167,33 @@ def book_class(request, class_id):
     return back(request, "/classes")
 
 
+@require_POST
+@role_required(Role.MEMBER)
+def join_class_waitlist(request, class_id):
+    try:
+        entry = waitlist.join(request.user, class_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(
+            request,
+            f"Đã vào danh sách chờ lớp {entry.studio_class.title} (vị trí {entry.position}).",
+        )
+    return back(request, "/classes")
+
+
+@require_POST
+@role_required(Role.MEMBER)
+def leave_class_waitlist(request, entry_id):
+    try:
+        entry = waitlist.leave(request.user, entry_id)
+    except ApiError as exc:
+        messages.error(request, exc.message)
+    else:
+        messages.success(request, f"Đã rời danh sách chờ lớp {entry.studio_class.title}.")
+    return redirect("/me")
+
+
 @role_required(Role.MEMBER)
 def me_page(request):
     account = CreditAccount.objects.filter(user=request.user).first()
@@ -181,10 +214,15 @@ def me_page(request):
         {"obj": p, "price": vnd(p.price_vnd)}
         for p in CreditPack.objects.filter(is_active=True).order_by("price_vnd", "id")
     ]
+    waiting = [
+        {"obj": e, "when": clock.format_vi(e.studio_class.starts_at), "position": e.position}
+        for e in waitlist.member_entries(request.user)
+    ]
     ctx = {
         "balance": account.balance if account else 0,
         "packs": packs,
         "bookings": my_bookings,
+        "waitlist": waiting,
         "ledger": ledger,
     }
     return render(request, "web/me.html", ctx)
@@ -344,5 +382,11 @@ def instructor_page(request):
             .select_related("user")
             .order_by("user__full_name", "id")
         )
-        classes.append({**class_view(c), "roster": [b.user for b in roster]})
+        classes.append(
+            {
+                **class_view(c),
+                "roster": [b.user for b in roster],
+                "waitlist": waitlist.class_line(c),
+            }
+        )
     return render(request, "web/instructor.html", {"classes": classes})

@@ -55,5 +55,5 @@ API client ──JSON────▶ /api (DRF views, bearer tokens) ───�
   around them.
 - Time always comes from `core.clock.now()`, which honours the `/__test/clock` override.
 - Background jobs are plain functions listed in `settings.BACKGROUND_JOBS` (checkout expiry,
-  24 h class reminders). The `worker` service runs them every 30 s with
-  `python manage.py run_worker`; `/__test/jobs/run` runs them synchronously.
+  24 h class reminders, waitlist closing when classes start). The `worker` service runs them
+  every 30 s with `python manage.py run_worker`; `/__test/jobs/run` runs them synchronously.

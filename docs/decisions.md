@@ -59,8 +59,9 @@ No other libraries are used.
 - `python manage.py run_worker` calls `core.jobs.run_due_jobs()` every 30 s
   (`WORKER_INTERVAL_SECONDS`), refreshing DB connections between runs and stopping cleanly on
   SIGTERM. A failing job is logged and does not stop the others. `--once` runs a single pass.
-- Jobs: `billing.services.expire_checkouts` and `bookings.jobs.send_reminders`. Both are
-  idempotent, so the worker and `/__test/jobs/run` may overlap safely. `ran` in the jobs/run
+- Jobs: `billing.services.expire_checkouts`, `bookings.jobs.send_reminders` and
+  `bookings.jobs.close_started_waitlists`. All are idempotent, so the worker and
+  `/__test/jobs/run` may overlap safely. `ran` in the jobs/run
   response counts the jobs that did work.
 - Reminders go to booked members of scheduled classes starting within 24 h ± 5 min of now.
   Each booking is claimed with a conditional UPDATE of `reminder_sent_at` before sending, so it
@@ -121,3 +122,29 @@ No other libraries are used.
 - Cancelling an already cancelled booking -> 409 ALREADY_CANCELLED. A member may re-book after
   cancelling. `GET /api/me/bookings` is sorted by class start, newest first.
 - `/api/me/credits` and `/api/me/bookings` are member endpoints (403 for other roles).
+
+## Waitlist (F1)
+- Entries are `waiting`, `promoted`, `left` or `closed`; the line is ordered by entry id.
+  Position is 1-based among waiting entries. `/api/me/waitlist` and the admin/instructor lists
+  show waiting entries only.
+- Join checks in order: cancelled, started, already booked, already waitlisted, then not full.
+  Credits are not checked or taken when joining.
+- Leaving a waiting entry gives 200; leaving any other state gives 409 NOT_WAITLISTED. Leaving
+  never triggers promotion.
+- Promotion runs inside the freeing transaction under the class row lock. Before touching any
+  balance it locks the waiting members' (and canceller's) credit accounts in ascending user-id
+  order, preserving the global lock order and avoiding cross-class deadlocks.
+- Members without enough credits keep their place and are skipped. They receive at most one
+  insufficient-credit email per member per class, tracked by `credit_notice_sent_at`; the
+  suppression survives leaving and rejoining. Started or cancelled classes are never promoted.
+- Buying credits does not trigger promotion. A spot left open can be booked directly by anyone,
+  and a successful direct booking closes that member's waiting entry. Cancelling a class closes
+  waiting entries without a waitlist email.
+- The class-start closing job claims and releases entries exactly like booking reminders, so an
+  SMTP failure is retried and a worker overlap cannot send twice.
+- `btn-join-waitlist` stays clickable when already waiting (the server answers with the error
+  toast) and is hidden when the member is booked.
+- Promotion re-reads the clock after taking the account locks; the closing job re-checks each
+  entry under the class row lock so a postponed class keeps its line.
+- The insufficient-credit notice is marked inside the freeing transaction so concurrent freeings
+  cannot duplicate it; if sending fails the marker is cleared, so the next freeing retries it.

@@ -23,10 +23,18 @@
         {% if c.booked_by_me %}<span class="badge ok">Đã đặt</span>{% endif %}
       </div>
     </div>
+    <div>
     <form method="post" action="/classes/{{ c.obj.id }}/book">{% csrf_token %}
       <input type="hidden" name="next" value="{{ self_url }}">
       <button class="btn" type="submit" data-testid="btn-book"{% if c.cancelled or c.started %} disabled{% endif %}>{% if c.booked_by_me %}Đã đặt{% elif c.spots_left == 0 and not c.cancelled %}Hết chỗ{% else %}Đặt chỗ{% endif %}</button>
     </form>
+    {% if c.spots_left == 0 and not c.cancelled and not c.started and not c.booked_by_me %}
+    <form method="post" action="/classes/{{ c.obj.id }}/waitlist">{% csrf_token %}
+      <input type="hidden" name="next" value="{{ self_url }}">
+      <button class="btn secondary" type="submit" data-testid="btn-join-waitlist">{% if c.waitlist_position %}Đang chờ #{{ c.waitlist_position }}{% else %}Vào danh sách chờ{% endif %}</button>
+    </form>
+    {% endif %}
+    </div>
   </div>
   {% endfor %}
 </div>

@@ -11,6 +11,12 @@
     {% for m in c.roster %}<tr data-testid="roster-row"><td>{{ forloop.counter }}. {{ m.full_name }}</td><td class="muted">{{ m.email }}</td></tr>{% endfor %}
   </table>
   {% else %}<p class="muted">Chưa có học viên đặt chỗ.</p>{% endif %}
+  {% if c.waitlist %}
+  <div class="muted">Danh sách chờ</div>
+  <table>
+    {% for e in c.waitlist %}<tr data-testid="roster-waitlist-row"><td>{{ e.position }}. {{ e.user.full_name }}</td><td class="muted">{{ e.user.email }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
 </div>
 {% empty %}
 <div class="card muted">Bạn chưa có lớp nào sắp tới.</div>

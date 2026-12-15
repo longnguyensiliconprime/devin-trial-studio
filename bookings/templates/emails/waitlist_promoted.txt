@@ -1,0 +1,7 @@
+Xin chào {{ user.full_name }},
+
+Bạn đã có chỗ trong lớp {{ cls.title }} ({{ when }}) từ danh sách chờ.
+{{ cls.credit_cost }} buổi đã được trừ khỏi tài khoản của bạn.
+
+Bạn có thể hủy miễn phí trước giờ bắt đầu tại {{ app_base_url }}/me
+Studio

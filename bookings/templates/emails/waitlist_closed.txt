@@ -1,0 +1,7 @@
+Xin chào {{ user.full_name }},
+
+Lớp {{ cls.title }} ({{ when }}) đã bắt đầu và bạn chưa có chỗ.
+Danh sách chờ đã đóng; bạn không bị trừ buổi tập nào.
+
+Xem các lớp khác tại {{ app_base_url }}/classes
+Studio

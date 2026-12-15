@@ -3,7 +3,9 @@ from rest_framework.response import Response
 
 from accounts.views import validated
 from bookings import services as booking_services
+from bookings import waitlist
 from bookings.models import Booking
+from bookings.views import line_json
 from core import clock
 from core.errors import ApiError
 from core.permissions import IsAdmin, IsInstructor
@@ -95,5 +97,6 @@ def instructor_roster(request, class_id):
                 }
                 for b in bookings
             ],
+            "waitlist": [line_json(e) for e in waitlist.class_line(c)],
         }
     )

@@ -6,4 +6,8 @@ urlpatterns = [
     path("classes/<int:class_id>/bookings", views.book),
     path("bookings/<int:booking_id>", views.cancel),
     path("me/bookings", views.my_bookings),
+    path("classes/<int:class_id>/waitlist", views.join_waitlist),
+    path("waitlist/<int:entry_id>", views.leave_waitlist),
+    path("me/waitlist", views.my_waitlist),
+    path("admin/classes/<int:class_id>/waitlist", views.admin_class_waitlist),
 ]

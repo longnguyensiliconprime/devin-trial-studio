@@ -12,6 +12,10 @@ def lock_account(user_id: int) -> CreditAccount:
     return CreditAccount.objects.select_for_update().get(user_id=user_id)
 
 
+def lock_accounts(user_ids) -> dict[int, CreditAccount]:
+    return {user_id: lock_account(user_id) for user_id in sorted(set(user_ids))}
+
+
 def apply(user_id: int, delta: int, reason: str, ref: str, at=None) -> CreditAccount:
     assert transaction.get_connection().in_atomic_block, "credits.apply needs a transaction"
     account = lock_account(user_id)
