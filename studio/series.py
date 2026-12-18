@@ -31,9 +31,7 @@ def _count_end_date(start, weekdays, count):
 
 class SeriesInputSerializer(ClassInputSerializer):
     startsAt = None
-    weekdays = serializers.ListField(
-        child=serializers.IntegerField(min_value=1, max_value=7), min_length=1, max_length=7
-    )
+    weekdays = serializers.ListField(child=serializers.IntegerField(), min_length=1, max_length=7)
     localTime = serializers.RegexField(
         r"\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z", trim_whitespace=False
     )
@@ -45,6 +43,8 @@ class SeriesInputSerializer(ClassInputSerializer):
         return time.fromisoformat(value)
 
     def validate_weekdays(self, value):
+        if any(not 1 <= day <= 7 for day in value):
+            raise serializers.ValidationError("Các ngày trong tuần phải từ 1 đến 7.")
         if len(set(value)) != len(value):
             raise serializers.ValidationError("Các ngày trong tuần không được trùng nhau.")
         return sorted(value)

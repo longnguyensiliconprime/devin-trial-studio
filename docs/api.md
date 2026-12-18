@@ -4,6 +4,7 @@
 
 Admin only. `weekdays` uses Monday = 1 through Sunday = 7. `localTime` and the dates use
 `STUDIO_TIMEZONE`. Provide exactly one of inclusive `endDate` or positive `count`.
+Out-of-range weekdays return 422 with a validation message under `error.fields.weekdays`.
 
 Example request (when the dates are within the rolling eight-week horizon):
 
