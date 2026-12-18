@@ -116,6 +116,7 @@ BACKGROUND_JOBS = [
     "bookings.jobs.expire_waitlist_offers",
     "bookings.jobs.mark_unmarked_attended",
     "bookings.jobs.send_suspension_emails",
+    "studio.series.extend_horizon",
 ]
 WORKER_INTERVAL_SECONDS = int(env("WORKER_INTERVAL_SECONDS", "30"))
 
