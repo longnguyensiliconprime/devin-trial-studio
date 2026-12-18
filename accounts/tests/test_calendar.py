@@ -77,13 +77,14 @@ def test_calendar_lists_only_members_uncancelled_bookings(auth, api, make_class,
 
     response = api.get(_rotate(member))
     assert response.status_code == 200
-    assert response["Content-Type"] == "text/calendar; charset=utf-8"
+    assert response["Content-Type"] == "text/calendar; charset=utf-8; method=PUBLISH"
     assert "no-store" in response["Cache-Control"]
     assert b"\r\n " in response.content
     assert all(len(line) <= 75 for line in response.content.split(b"\r\n"))
     unfolded = response.content.decode().replace("\r\n ", "")
     lines = unfolded.split("\r\n")
     assert lines[0] == "BEGIN:VCALENDAR"
+    assert lines.count("METHOD:PUBLISH") == 1
     assert lines[-2:] == ["END:VCALENDAR", ""]
     assert lines.count("BEGIN:VEVENT") == lines.count("END:VEVENT") == 2
     assert f"UID:booking-{attended.pk}@studio.local" in lines
@@ -129,8 +130,14 @@ def _assert_confirmation_matches_feed(member, api, booking_id):
         for item in mail.outbox
         if item.subject == SUBJECTS["booking_confirmed"] and item.to == [member.user.email]
     ]
-    [(filename, data, mimetype)] = message.attachments
-    assert (filename, mimetype) == ("booking.ics", "text/calendar")
+    [attachment] = [
+        part for part in message.message().walk() if part.get_content_disposition() == "attachment"
+    ]
+    assert attachment.get_filename() == "booking.ics"
+    assert attachment.get_content_type() == "text/calendar"
+    assert attachment.get_param("method") == "PUBLISH"
+    data = attachment.get_payload(decode=True).decode(attachment.get_content_charset())
+    assert "METHOD:PUBLISH\r\n" in data
     assert data.count("BEGIN:VEVENT") == 1
     assert f"UID:booking-{booking_id}@studio.local\r\n" in data
     assert api.get(_rotate(member)).content == data.encode()

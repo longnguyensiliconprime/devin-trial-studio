@@ -257,11 +257,12 @@ Host: studio.example
 
 ```http
 HTTP/1.1 200 OK
-Content-Type: text/calendar; charset=utf-8
+Content-Type: text/calendar; charset=utf-8; method=PUBLISH
 
 BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Studio Booking//Calendar//EN
+METHOD:PUBLISH
 BEGIN:VEVENT
 UID:booking-42@studio.local
 DTSTAMP:20270109T000000Z

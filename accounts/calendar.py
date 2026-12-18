@@ -1,4 +1,5 @@
 from datetime import UTC
+from email.mime.text import MIMEText
 
 from django.conf import settings
 from django.http import Http404, HttpResponse
@@ -15,6 +16,7 @@ from core.permissions import IsMember
 from studio.models import StudioClass
 
 CALENDAR_MIME_TYPE = "text/calendar"
+CALENDAR_METHOD = "PUBLISH"
 
 
 def _utc_stamp(value):
@@ -48,7 +50,12 @@ def _fold_line(line):
 
 def render_calendar(bookings, *, generated_at):
     stamp = _utc_stamp(generated_at)
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Studio Booking//Calendar//EN"]
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Studio Booking//Calendar//EN",
+        f"METHOD:{CALENDAR_METHOD}",
+    ]
     for booking in bookings:
         c = booking.studio_class
         lines.extend(
@@ -68,13 +75,11 @@ def render_calendar(bookings, *, generated_at):
 
 
 def booking_attachments(booking):
-    return [
-        (
-            "booking.ics",
-            render_calendar([booking], generated_at=booking.created_at),
-            CALENDAR_MIME_TYPE,
-        )
-    ]
+    calendar = render_calendar([booking], generated_at=booking.created_at)
+    attachment = MIMEText(calendar, "calendar", "utf-8")
+    attachment.set_param("method", CALENDAR_METHOD)
+    attachment.add_header("Content-Disposition", "attachment", filename="booking.ics")
+    return [(attachment,)]
 
 
 @never_cache
@@ -112,5 +117,5 @@ def calendar_feed(request, token):
     )
     return HttpResponse(
         render_calendar(bookings, generated_at=clock.now()),
-        content_type=f"{CALENDAR_MIME_TYPE}; charset=utf-8",
+        content_type=f"{CALENDAR_MIME_TYPE}; charset=utf-8; method={CALENDAR_METHOD}",
     )
