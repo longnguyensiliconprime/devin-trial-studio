@@ -62,7 +62,7 @@ class SeriesInputSerializer(ClassInputSerializer):
 
 def _starts_at(slot, day_offset, local_time, tz):
     day = slot + timedelta(days=day_offset)
-    return datetime.combine(day, local_time, tzinfo=tz).astimezone(UTC)
+    return datetime.combine(day, local_time.replace(fold=0), tzinfo=tz).astimezone(UTC)
 
 
 def _extend(template, now):

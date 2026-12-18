@@ -148,6 +148,27 @@ def test_recurrence_keeps_local_time_across_dst(auth, series_payload, settings, 
     ]
 
 
+def test_future_edit_from_dst_overlap_rolls_gap_forward(auth, series_payload, settings, set_now):
+    settings.STUDIO_TIMEZONE = "Europe/Dublin"
+    set_now(datetime(2026, 10, 24, tzinfo=UTC))
+    series_payload.pop("count")
+    series_payload.update(weekdays=[7], startDate="2026-10-25", endDate="2027-03-28")
+    admin = auth("admin")
+    template, class_ids = create_series(admin, series_payload)
+
+    set_now(datetime(2027, 3, 21, tzinfo=UTC))
+    extend_horizon()
+    second_instant = "2026-10-25T01:30:00+00:00"
+    response = admin.patch(
+        f"/api/admin/classes/{class_ids[0]}?scope=future", {"startsAt": second_instant}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["startsAt"] == second_instant
+    gap_class = template.classes.get(series_date=date(2027, 3, 28))
+    assert clock.iso(gap_class.starts_at) == "2027-03-28T02:30:00+01:00"
+
+
 @pytest.mark.parametrize(
     "changes",
     [
