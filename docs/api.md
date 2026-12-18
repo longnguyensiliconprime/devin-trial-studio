@@ -31,6 +31,9 @@ Example request (when the dates are within the rolling eight-week horizon):
 {"id": 3, "classIds": [42, 43]}
 ```
 
+An instructor overlap rejects the entire request with 409 `INSTRUCTOR_CONFLICT`
+(see [F3-B](#f3-b-changes-to-a-booked-class)).
+
 ### PATCH /api/admin/classes/{id}?scope=one|future
 
 Admin only. Omit `scope` or use `scope=one` to edit one class. With `scope=future`, edit the
@@ -63,9 +66,10 @@ Example request: `PATCH /api/admin/classes/42?scope=future`
 }
 ```
 
-**409 Conflict** — if an affected class with a non-cancelled booking would change start time,
+**409 Conflict** — if an affected class with a non-cancelled booking would change
 duration, capacity, or credit cost, the entire request is rejected. Bookings with status
-`cancelled` or `late_cancelled` do not block the change. Metadata-only changes are allowed.
+`cancelled` or `late_cancelled` do not block the change. Start time and instructor changes
+are allowed subject to the [F3-B overlap and notification rules](#f3-b-changes-to-a-booked-class).
 
 ```json
 {
@@ -134,6 +138,45 @@ Example response, **200 OK**:
   "spotsLeft": 11,
   "status": "scheduled"
 }
+```
+
+### POST /api/admin/series
+
+Admin only. If any occurrence generated within the current eight-week horizon overlaps
+a scheduled class for its instructor or another occurrence in the request, neither the
+series nor any of its occurrences is created.
+
+```http
+POST /api/admin/series
+Content-Type: application/json
+
+{"title":"Yoga sáng","instructorId":7,"weekdays":[1,3],"localTime":"07:00","startDate":"2030-04-01","count":2,"durationMinutes":60,"capacity":12,"creditCost":2}
+```
+
+Example response, **409 Conflict**:
+
+```json
+{"error":{"code":"INSTRUCTOR_CONFLICT","message":"Giảng viên đã có lớp trùng giờ."}}
+```
+
+### PATCH /api/admin/classes/{id}?scope=future
+
+Admin only. Instructor and start-time edits can move booked classes and trigger the same
+notices and refund window as a single-class edit. If any resulting occurrence overlaps
+another scheduled class for its instructor, no occurrences or defaults are changed.
+The series booking restrictions on duration, capacity, and credit cost still apply.
+
+```http
+PATCH /api/admin/classes/42?scope=future
+Content-Type: application/json
+
+{"startsAt":"2030-04-01T09:00:00+07:00","instructorId":8}
+```
+
+Example response, **409 Conflict**:
+
+```json
+{"error":{"code":"INSTRUCTOR_CONFLICT","message":"Giảng viên đã có lớp trùng giờ."}}
 ```
 
 ### DELETE /api/bookings/{id}

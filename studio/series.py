@@ -1,3 +1,5 @@
+import logging
+from copy import copy
 from datetime import UTC, date, datetime, time, timedelta
 
 from django.db import transaction
@@ -9,11 +11,16 @@ from bookings.models import RESERVED_BOOKING_STATUSES, Booking, WaitlistEntry
 from bookings.services import _lock_users, held_offer_count
 from core import clock
 from core.errors import ApiError
+from studio import changes as class_changes
+from studio.conflicts import check_occurrences
 from studio.models import ClassSeries, StudioClass
 from studio.serializers import FIELD_MAP, ClassInputSerializer
 
+logger = logging.getLogger(__name__)
+
 HORIZON_DAYS = 8 * 7
-PROTECTED_FIELDS = {"starts_at", "duration_minutes", "capacity", "credit_cost"}
+PROTECTED_FIELDS = {"duration_minutes", "capacity", "credit_cost"}
+SCHEDULE_FIELDS = {"instructor_id", "starts_at", "duration_minutes"}
 
 
 def _last_date(tz_now):
@@ -65,9 +72,9 @@ def _starts_at(slot, day_offset, local_time, tz):
     return datetime.combine(day, local_time.replace(fold=0), tzinfo=tz).astimezone(UTC)
 
 
-def _extend(template, now):
+def _pending_occurrences(template, now):
     if template.next_date is None:
-        return []
+        return [], None
 
     local_now = clock.to_studio(now)
     offset = template.day_offset
@@ -75,7 +82,7 @@ def _extend(template, now):
     end = template.end_date.toordinal()
     last_day = min(end, _last_date(local_now).toordinal() - offset)
     if last_day < cursor:
-        return []
+        return [], template.next_date
 
     start = max(cursor, local_now.date().toordinal() - offset)
     fields = {
@@ -91,9 +98,21 @@ def _extend(template, now):
             classes.append(
                 StudioClass(series=template, series_date=slot, starts_at=starts_at, **fields)
             )
+    next_date = date.fromordinal(last_day + 1) if last_day < end else None
+    return classes, next_date
+
+
+def _extend(template, now, *, skip_conflicts=False):
+    pending, next_date = _pending_occurrences(template, now)
+    classes, skipped = check_occurrences(pending, skip_conflicts=skip_conflicts)
+    for cls in skipped:
+        logger.warning(
+            "Skipping series %s occurrence %s: INSTRUCTOR_CONFLICT", template.pk, cls.series_date
+        )
     StudioClass.objects.bulk_create(classes)
-    template.next_date = date.fromordinal(last_day + 1) if last_day < end else None
-    template.save(update_fields=["next_date"])
+    if template.next_date != next_date:
+        template.next_date = next_date
+        template.save(update_fields=["next_date"])
     return classes
 
 
@@ -120,7 +139,7 @@ def extend_horizon():
     for series_id in list(due.values_list("pk", flat=True)):
         with transaction.atomic():
             template = ClassSeries.objects.select_for_update().get(pk=series_id)
-            processed += len(_extend(template, now))
+            processed += len(_extend(template, now, skip_conflicts=True))
     return processed
 
 
@@ -168,9 +187,25 @@ def update_future(class_id, data):
             )
         changed = {key: value for key, value in values.items() if getattr(cls, key) != value}
         if changed:
-            changes.append((cls, changed))
+            before = copy(cls)
+            for key, value in changed.items():
+                setattr(cls, key, value)
+            changes.append((before, cls, changed))
 
-    protected_ids = [cls.pk for cls, fields in changes if PROTECTED_FIELDS.intersection(fields)]
+    now = clock.now()
+    pending = []
+    if template is not None and template_updates:
+        for field, value in template_updates.items():
+            setattr(template, field, value)
+        if starts_at is not None:
+            pending, template.next_date = _pending_occurrences(template, now)
+            template_updates["next_date"] = template.next_date
+
+    check_occurrences(
+        [cls for _, cls, fields in changes if SCHEDULE_FIELDS.intersection(fields)] + pending
+    )
+
+    protected_ids = [cls.pk for _, cls, fields in changes if PROTECTED_FIELDS.intersection(fields)]
     conflicts = sorted(
         set(
             Booking.objects.filter(
@@ -187,7 +222,8 @@ def update_future(class_id, data):
         )
 
     increased = []
-    for cls, fields in changes:
+    change_emails = []
+    for before, cls, fields in changes:
         if "capacity" in fields:
             held = held_offer_count(cls)
             if fields["capacity"] < held:
@@ -197,18 +233,17 @@ def update_future(class_id, data):
                     "Dữ liệu không hợp lệ.",
                     {"capacity": f"Đã có {held} người đang giữ chỗ."},
                 )
-            if fields["capacity"] > cls.capacity:
+            if cls.capacity > before.capacity:
                 increased.append(cls)
-        for key, value in fields.items():
-            setattr(cls, key, value)
         cls.save(update_fields=fields)
+        change_emails.extend(class_changes.record_change(before, cls, now))
 
     if template is not None and template_updates:
-        for field, value in template_updates.items():
-            setattr(template, field, value)
         template.save(update_fields=template_updates)
-        if starts_at is not None:
-            _extend(template, clock.now())
+        StudioClass.objects.bulk_create(pending)
+
+    if change_emails:
+        transaction.on_commit(lambda: class_changes.send_change_emails(change_emails))
 
     if increased:
         _lock_users(
