@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.db import transaction
 
+from accounts.calendar import booking_attachments
 from accounts.models import Role, User
 from billing import credits
 from billing.models import LedgerEntry
@@ -123,7 +124,12 @@ def book(user, class_id: int) -> Booking:
         WaitlistEntry.objects.filter(
             user=user, studio_class=c, status=WaitlistEntry.Status.WAITING
         ).update(status=WaitlistEntry.Status.CLOSED, ended_at=now)
-    send_email("booking_confirmed", user.email, {"user": user, **_class_ctx(c)})
+    send_email(
+        "booking_confirmed",
+        user.email,
+        {"user": user, **_class_ctx(c)},
+        attachments=booking_attachments(booking),
+    )
     return booking
 
 

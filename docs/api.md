@@ -223,3 +223,53 @@ Example response for a schedule-change refund, **200 OK**:
   }
 }
 ```
+
+## F3-C: Calendar
+
+### `POST /api/me/calendar-token`
+
+Creates or rotates the caller's private calendar URL. Requires a member bearer token;
+admins and instructors receive `403 Forbidden`. No request body is required.
+
+```http
+POST /api/me/calendar-token HTTP/1.1
+Host: studio.example
+Authorization: Bearer <member-access-token>
+Content-Length: 0
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"url":"https://studio.example/cal/<calendar-token>.ics"}
+```
+
+### `GET /cal/{token}.ics`
+
+The calendar token in the URL grants access; no API bearer token is required.
+Unknown and rotated-out tokens receive `404 Not Found`. Keep the URL private.
+
+```http
+GET /cal/<calendar-token>.ics HTTP/1.1
+Host: studio.example
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: text/calendar; charset=utf-8; method=PUBLISH
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Studio Booking//Calendar//EN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:booking-42@studio.local
+DTSTAMP:20270109T000000Z
+DTSTART:20270111T000000Z
+DTEND:20270111T010000Z
+SUMMARY:Yoga cơ bản
+LOCATION:Studio
+END:VEVENT
+END:VCALENDAR
+```

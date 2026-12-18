@@ -1,6 +1,7 @@
 from django.db import transaction
 from django.db.models import Count, IntegerField, OuterRef, Subquery
 
+from accounts.calendar import booking_attachments
 from billing import credits
 from billing.models import LedgerEntry
 from bookings.models import RESERVED_BOOKING_STATUSES, Booking, WaitlistEntry
@@ -181,7 +182,7 @@ def promote(c: StudioClass, now, lock_user_ids=(), force_offer=False) -> list:
         entry.booking = booking
         entry.ended_at = now
         entry.save(update_fields=["status", "booking", "ended_at"])
-        emails.append(("booking_confirmed", user, ctx))
+        emails.append(("booking_confirmed", user, {**ctx, "booking": booking}))
         emails.append(("waitlist_promoted", user, ctx))
         free -= 1
     return emails
@@ -230,7 +231,12 @@ def accept(user, entry_id: int) -> Booking:
         entry.offer_expires_at = None
         entry.save(update_fields=["status", "booking", "ended_at", "offer_expires_at"])
     booking.studio_class = c
-    send_email("booking_confirmed", user.email, {"user": user, **_class_ctx(c)})
+    send_email(
+        "booking_confirmed",
+        user.email,
+        {"user": user, **_class_ctx(c)},
+        attachments=booking_attachments(booking),
+    )
     return booking
 
 
@@ -262,6 +268,9 @@ def expire_offer(entry_id: int, now) -> list | None:
 
 def send_all(emails) -> None:
     for kind, user, ctx in emails:
+        if kind == "booking_confirmed":
+            send_email(kind, user.email, ctx, attachments=booking_attachments(ctx["booking"]))
+            continue
         ok = send_email(kind, user.email, ctx)
         if not ok and kind == "waitlist_insufficient_credits":
             # The entry was marked as noticed inside the freeing transaction so concurrent

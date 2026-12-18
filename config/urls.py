@@ -1,5 +1,6 @@
 from django.urls import include, path
 
+from accounts.calendar import calendar_feed
 from billing.fakepay import pay_page
 from core import testhooks
 from core.views import healthz
@@ -13,6 +14,7 @@ urlpatterns = [
     path("api/", include("studio.urls")),
     path("api/", include("billing.urls")),
     path("api/", include("bookings.urls")),
+    path("cal/<str:token>.ics", calendar_feed, name="calendar_feed"),
     path("fakepay/<uuid:checkout_id>", pay_page),
     path("", include("web.urls")),
 ]
