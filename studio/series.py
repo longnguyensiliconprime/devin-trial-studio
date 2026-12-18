@@ -5,7 +5,7 @@ from django.db.models import DateField, ExpressionWrapper, F
 from rest_framework import serializers
 
 from bookings import waitlist
-from bookings.models import Booking, WaitlistEntry
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking, WaitlistEntry
 from bookings.services import _lock_users, held_offer_count
 from core import clock
 from core.errors import ApiError
@@ -173,9 +173,9 @@ def update_future(class_id, data):
     protected_ids = [cls.pk for cls, fields in changes if PROTECTED_FIELDS.intersection(fields)]
     conflicts = sorted(
         set(
-            Booking.objects.filter(studio_class_id__in=protected_ids).values_list(
-                "studio_class_id", flat=True
-            )
+            Booking.objects.filter(
+                studio_class_id__in=protected_ids, status__in=RESERVED_BOOKING_STATUSES
+            ).values_list("studio_class_id", flat=True)
         )
     )
     if conflicts:

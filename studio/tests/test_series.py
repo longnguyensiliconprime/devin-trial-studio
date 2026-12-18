@@ -201,9 +201,33 @@ def test_future_protected_change_lists_booked_classes_and_rolls_back(
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "SERIES_EDIT_CONFLICT"
-    assert response.json()["error"]["conflictingClassIds"] == class_ids[2:4]
+    assert response.json()["error"]["conflictingClassIds"] == [class_ids[2]]
     assert list(template.classes.values()) == before
     assert ClassSeries.objects.values().get(pk=template.pk) == template_before
+
+
+@pytest.mark.parametrize(
+    "notice,status",
+    [
+        (timedelta(days=2), Booking.Status.CANCELLED),
+        (timedelta(hours=3), Booking.Status.LATE_CANCELLED),
+    ],
+)
+def test_future_protected_change_allows_cancelled_bookings(
+    auth, make_user, grant_credits, series_payload, set_now, notice, status
+):
+    admin = auth("admin")
+    template, class_ids = create_series(admin, series_payload)
+    member = make_user()
+    grant_credits(member, 2)
+    booking = bookings.book(member, class_ids[1])
+    set_now(booking.studio_class.starts_at - notice)
+    assert bookings.cancel_booking(member, booking.id).status == status
+
+    response = admin.patch(f"/api/admin/classes/{class_ids[1]}?scope=future", {"capacity": 14})
+
+    assert response.status_code == 200
+    assert list(template.classes.values_list("capacity", flat=True)) == [12, 14, 14, 14]
 
 
 def test_future_metadata_updates_booked_classes_but_does_not_change_earlier_occurrences(

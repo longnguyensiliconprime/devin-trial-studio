@@ -21,7 +21,8 @@ This feature extends [docs/spec/v1.md](v1.md) (issue #10).
   defaults for occurrences not yet created. A standalone class has no later occurrences.
   A `startsAt` update sets the new studio-local time and applies the same calendar-day shift
   from the original series date to subsequent slots.
-- If any affected class with a booking would change start time, duration, capacity, or
-  credit cost, the API returns 409 `SERIES_EDIT_CONFLICT` with `conflictingClassIds` and
-  applies none of the changes. Booking history counts, including cancelled bookings.
-  Title, description, and instructor changes alone are not blocked by bookings.
+- If any affected class with a non-cancelled booking would change start time, duration,
+  capacity, or credit cost, the API returns 409 `SERIES_EDIT_CONFLICT` with
+  `conflictingClassIds` and applies none of the changes. Cancelled and late-cancelled
+  bookings do not count. Title, description, and instructor changes alone are not blocked
+  by bookings.

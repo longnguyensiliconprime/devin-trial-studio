@@ -61,8 +61,9 @@ Example request: `PATCH /api/admin/classes/42?scope=future`
 }
 ```
 
-**409 Conflict** — if an affected class with a booking would change start time, duration,
-capacity, or credit cost, the entire request is rejected. Metadata-only changes are allowed.
+**409 Conflict** — if an affected class with a non-cancelled booking would change start time,
+duration, capacity, or credit cost, the entire request is rejected. Bookings with status
+`cancelled` or `late_cancelled` do not block the change. Metadata-only changes are allowed.
 
 ```json
 {
