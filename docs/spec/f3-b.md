@@ -15,6 +15,8 @@ This feature extends [the cancellation policy](f2-policy.md) (issue #11).
   409 `INSTRUCTOR_CONFLICT`. Cancelled classes do not block the instructor, and one class
   may start exactly when another ends.
 - A series create or `scope=future` edit rejects all changes if any generated or moved
-  occurrence overlaps another class for the same instructor. Successful series edits
-  notify affected members and apply the same refund window as single-class edits.
+  occurrence overlaps another class for the same instructor. Successful instructor edits
+  notify affected members. Series start-time edits remain subject to the
+  [F3-A booking restriction](f3-a.md#editing); when allowed, they notify waitlisted
+  members and apply the same refund window as single-class edits.
   The horizon worker logs and skips a conflicting slot without blocking later slots.

@@ -19,7 +19,7 @@ from studio.serializers import FIELD_MAP, ClassInputSerializer
 logger = logging.getLogger(__name__)
 
 HORIZON_DAYS = 8 * 7
-PROTECTED_FIELDS = {"duration_minutes", "capacity", "credit_cost"}
+PROTECTED_FIELDS = {"starts_at", "duration_minutes", "capacity", "credit_cost"}
 SCHEDULE_FIELDS = {"instructor_id", "starts_at", "duration_minutes"}
 
 

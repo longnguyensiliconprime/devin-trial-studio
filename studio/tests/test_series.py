@@ -174,6 +174,7 @@ def test_future_edit_from_dst_overlap_rolls_gap_forward(auth, series_payload, se
 @pytest.mark.parametrize(
     "changes",
     [
+        {"startsAt": "2026-01-07T09:00:00+07:00"},
         {"durationMinutes": 75},
         {"capacity": 14},
         {"creditCost": 3},

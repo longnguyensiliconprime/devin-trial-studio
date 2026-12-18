@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from billing import credits
+from bookings.models import ScheduleChangeGrace
 from core import clock
 from studio.models import ClassSeries, StudioClass
 from studio.series import extend_horizon
@@ -107,9 +107,7 @@ def test_future_duration_change_reports_booked_classes_before_instructor_overlap
     assert member.post(f"/api/classes/{second.pk}/bookings").status_code == 201
     make_class(instructor=template.instructor, starts_at=second.ends_at)
 
-    response = admin.patch(
-        f"/api/admin/classes/{first.pk}?scope=future", {"durationMinutes": 90}
-    )
+    response = admin.patch(f"/api/admin/classes/{first.pk}?scope=future", {"durationMinutes": 90})
     assert response.status_code == 409
     error = response.json()["error"]
     assert error["code"] == "SERIES_EDIT_CONFLICT"
@@ -156,12 +154,40 @@ def test_horizon_skips_and_logs_conflict_but_creates_other_due_slots(
     assert extend_horizon() == 0
 
 
-def test_future_schedule_change_notifies_booked_and_waitlisted_members_and_refunds(
+def test_future_start_change_with_later_booking_changes_nothing_and_sends_no_emails(
+    auth, series_payload, grant_credits, mailoutbox, django_capture_on_commit_callbacks
+):
+    admin, member = auth("admin"), auth("member")
+    template = create_series(admin, series_payload)
+    first, second, _ = template.classes.all()
+    grant_credits(member.user, second.credit_cost)
+    assert member.post(f"/api/classes/{second.pk}/bookings").status_code == 201
+    mailoutbox.clear()
+    before = list(template.classes.values())
+    defaults_before = ClassSeries.objects.values().get(pk=template.pk)
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        response = admin.patch(
+            f"/api/admin/classes/{first.pk}?scope=future",
+            {"startsAt": clock.iso(first.starts_at + timedelta(hours=3))},
+        )
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "SERIES_EDIT_CONFLICT"
+    assert error["conflictingClassIds"] == [second.pk]
+    assert list(template.classes.values()) == before
+    assert ClassSeries.objects.values().get(pk=template.pk) == defaults_before
+    assert not ScheduleChangeGrace.objects.exists()
+    assert not callbacks
+    assert not mailoutbox
+
+
+def test_future_instructor_change_notifies_booked_and_waitlisted_members(
     auth,
     make_user,
     series_payload,
     grant_credits,
-    set_now,
     mailoutbox,
     django_capture_on_commit_callbacks,
 ):
@@ -175,19 +201,15 @@ def test_future_schedule_change_notifies_booked_and_waitlisted_members_and_refun
     first, second, third = template.classes.all()
     for member, cls in [(first_member, first), (second_member, second)]:
         grant_credits(member.user, cls.credit_cost)
-        response = member.post(f"/api/classes/{cls.pk}/bookings")
-        assert response.status_code == 201
-    booking_id = response.json()["id"]
+        assert member.post(f"/api/classes/{cls.pk}/bookings").status_code == 201
     assert waiting.post(f"/api/classes/{second.pk}/waitlist").status_code == 201
     mailoutbox.clear()
 
-    set_now(second.starts_at - timedelta(hours=4))
     replacement = make_user("instructor", full_name="New teacher")
-    new_start = second.starts_at - timedelta(hours=3)
     with django_capture_on_commit_callbacks(execute=True):
         response = admin.patch(
             f"/api/admin/classes/{second.pk}?scope=future",
-            {"startsAt": clock.iso(new_start), "instructorId": replacement.pk},
+            {"instructorId": replacement.pk},
         )
     assert response.status_code == 200
     first.refresh_from_db()
@@ -201,11 +223,45 @@ def test_future_schedule_change_notifies_booked_and_waitlisted_members_and_refun
     assert len(mailoutbox) == 2
     for message in mailoutbox:
         assert message.subject == "Lớp học có thay đổi"
-        assert f"{clock.format_vi(second.starts_at)} → {clock.format_vi(new_start)}" in message.body
         assert f"{template.instructor.full_name} → {replacement.full_name}" in message.body
+    assert not ScheduleChangeGrace.objects.exists()
 
-    response = second_member.delete(f"/api/bookings/{booking_id}")
+
+def test_future_start_change_notifies_waitlisted_member_and_grants_refund(
+    auth, series_payload, grant_credits, set_now, mailoutbox, django_capture_on_commit_callbacks
+):
+    admin, owner, waiting = auth("admin"), auth("member"), auth("member")
+    template = create_series(admin, {**series_payload, "capacity": 1})
+    first, second, _ = template.classes.all()
+    for member in (owner, waiting):
+        grant_credits(member.user, second.credit_cost)
+    booking = owner.post(f"/api/classes/{second.pk}/bookings")
+    assert booking.status_code == 201
+    entry = waiting.post(f"/api/classes/{second.pk}/waitlist")
+    assert entry.status_code == 201
+    set_now(second.starts_at - timedelta(hours=1))
+    assert owner.delete(f"/api/bookings/{booking.json()['id']}").status_code == 200
+    mailoutbox.clear()
+
+    shift = timedelta(hours=3)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = admin.patch(
+            f"/api/admin/classes/{first.pk}?scope=future",
+            {"startsAt": clock.iso(first.starts_at + shift)},
+        )
+    assert response.status_code == 200
+    (notice,) = mailoutbox
+    assert notice.to == [waiting.user.email]
+    assert notice.subject == "Lớp học có thay đổi"
+    old_start, new_start = (
+        clock.format_vi(second.starts_at),
+        clock.format_vi(second.starts_at + shift),
+    )
+    assert f"{old_start} → {new_start}" in notice.body
+
+    accepted = waiting.post(f"/api/waitlist/{entry.json()['entryId']}/accept")
+    assert accepted.status_code == 200
+    response = waiting.delete(f"/api/bookings/{accepted.json()['id']}")
     assert response.status_code == 200
     assert response.json()["refundReason"] == "SCHEDULE_CHANGED"
     assert response.json()["refundedCredits"] == second.credit_cost
-    assert credits.balance(second_member.user.id) == second.credit_cost

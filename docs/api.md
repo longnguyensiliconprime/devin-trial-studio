@@ -66,10 +66,10 @@ Example request: `PATCH /api/admin/classes/42?scope=future`
 }
 ```
 
-**409 Conflict** — if an affected class with a non-cancelled booking would change
+**409 Conflict** — if an affected class with a non-cancelled booking would change start time,
 duration, capacity, or credit cost, the entire request is rejected. Bookings with status
-`cancelled` or `late_cancelled` do not block the change. Start time and instructor changes
-are allowed subject to the [F3-B overlap and notification rules](#f3-b-changes-to-a-booked-class).
+`cancelled` or `late_cancelled` do not block the change. Successful schedule changes
+follow the [F3-B overlap and notification rules](#f3-b-changes-to-a-booked-class).
 
 ```json
 {
@@ -161,10 +161,11 @@ Example response, **409 Conflict**:
 
 ### PATCH /api/admin/classes/{id}?scope=future
 
-Admin only. Instructor and start-time edits can move booked classes and trigger the same
-notices and refund window as a single-class edit. If any resulting occurrence overlaps
-another scheduled class for its instructor, no occurrences or defaults are changed.
-The series booking restrictions on duration, capacity, and credit cost still apply.
+Admin only. Instructor edits notify booked and waitlisted members. Start-time edits are
+blocked by non-cancelled bookings with 409 `SERIES_EDIT_CONFLICT`; when allowed, they
+notify waitlisted members and apply the same refund window as single-class edits.
+If any resulting occurrence overlaps another scheduled class for its instructor, no
+occurrences or defaults are changed.
 
 ```http
 PATCH /api/admin/classes/42?scope=future
