@@ -4,7 +4,7 @@ from django.db.models import DurationField, ExpressionWrapper, F
 
 from accounts.models import User
 from core.errors import ApiError
-from studio.models import StudioClass
+from studio.models import StudioClass, class_ends_at
 
 
 def check_instructor_overlap(
@@ -16,7 +16,7 @@ def check_instructor_overlap(
 ) -> None:
     """Call in the same transaction as the class write."""
     User.objects.select_for_update(no_key=True).get(pk=instructor_id)
-    ends_at = starts_at + timedelta(minutes=duration_minutes)
+    ends_at = class_ends_at(starts_at, duration_minutes)
     duration = ExpressionWrapper(
         timedelta(minutes=1) * F("duration_minutes"), output_field=DurationField()
     )

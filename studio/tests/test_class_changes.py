@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import connections
+from django.utils import timezone
 
 from bookings.models import Booking, WaitlistEntry
 from core import clock
@@ -60,6 +62,22 @@ def test_overlap_checks_both_boundaries_and_ignores_cancelled(auth, make_class):
         admin.post("/api/admin/classes", class_payload(c.instructor, c.starts_at)).status_code
         == 201
     )
+
+
+def test_create_overlap_uses_elapsed_duration_across_spring_forward(auth, make_class):
+    admin = auth("admin")
+    new_york = ZoneInfo("America/New_York")
+    c = make_class(starts_at=datetime(2030, 3, 10, 8, tzinfo=UTC))
+    starts_at = datetime(2030, 3, 10, 1, 30, tzinfo=new_york)
+    payload = class_payload(c.instructor, starts_at)
+    with timezone.override(new_york):
+        response = admin.post("/api/admin/classes", {**payload, "durationMinutes": 120})
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "INSTRUCTOR_CONFLICT"
+
+        response = admin.post("/api/admin/classes", {**payload, "durationMinutes": 90})
+        assert response.status_code == 201
+        assert response.json()["endsAt"] == clock.iso(c.starts_at)
 
 
 def test_update_checks_instructor_start_and_duration(auth, make_class):

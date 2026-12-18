@@ -1,7 +1,11 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.db import models
+
+
+def class_ends_at(starts_at: datetime, duration_minutes: int) -> datetime:
+    return starts_at.astimezone(UTC) + timedelta(minutes=duration_minutes)
 
 
 class ClassSeries(models.Model):
@@ -57,4 +61,4 @@ class StudioClass(models.Model):
 
     @property
     def ends_at(self):
-        return self.starts_at + timedelta(minutes=self.duration_minutes)
+        return class_ends_at(self.starts_at, self.duration_minutes)
