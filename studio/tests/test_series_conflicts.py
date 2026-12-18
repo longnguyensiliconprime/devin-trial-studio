@@ -97,6 +97,26 @@ def test_future_overlap_rolls_back_all_occurrences_and_defaults(
     assert not mailoutbox
 
 
+def test_future_duration_change_reports_booked_classes_before_instructor_overlap(
+    auth, grant_credits, make_class, series_payload
+):
+    admin, member = auth("admin"), auth("member")
+    template = create_series(admin, series_payload)
+    first, second, _ = template.classes.all()
+    grant_credits(member.user, second.credit_cost)
+    assert member.post(f"/api/classes/{second.pk}/bookings").status_code == 201
+    make_class(instructor=template.instructor, starts_at=second.ends_at)
+
+    response = admin.patch(
+        f"/api/admin/classes/{first.pk}?scope=future", {"durationMinutes": 90}
+    )
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "SERIES_EDIT_CONFLICT"
+    assert error["conflictingClassIds"] == [second.pk]
+    assert list(template.classes.values_list("duration_minutes", flat=True)) == [60] * 3
+
+
 def test_future_edit_checks_final_schedule_not_rows_that_will_move(auth, series_payload):
     admin = auth("admin")
     template = create_series(admin, series_payload)

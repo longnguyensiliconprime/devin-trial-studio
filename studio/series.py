@@ -192,19 +192,6 @@ def update_future(class_id, data):
                 setattr(cls, key, value)
             changes.append((before, cls, changed))
 
-    now = clock.now()
-    pending = []
-    if template is not None and template_updates:
-        for field, value in template_updates.items():
-            setattr(template, field, value)
-        if starts_at is not None:
-            pending, template.next_date = _pending_occurrences(template, now)
-            template_updates["next_date"] = template.next_date
-
-    check_occurrences(
-        [cls for _, cls, fields in changes if SCHEDULE_FIELDS.intersection(fields)] + pending
-    )
-
     protected_ids = [cls.pk for _, cls, fields in changes if PROTECTED_FIELDS.intersection(fields)]
     conflicts = sorted(
         set(
@@ -220,6 +207,19 @@ def update_future(class_id, data):
             "Một số lớp trong chuỗi đã có lượt đặt.",
             extra={"conflictingClassIds": conflicts},
         )
+
+    now = clock.now()
+    pending = []
+    if template is not None and template_updates:
+        for field, value in template_updates.items():
+            setattr(template, field, value)
+        if starts_at is not None:
+            pending, template.next_date = _pending_occurrences(template, now)
+            template_updates["next_date"] = template.next_date
+
+    check_occurrences(
+        [cls for _, cls, fields in changes if SCHEDULE_FIELDS.intersection(fields)] + pending
+    )
 
     increased = []
     change_emails = []
