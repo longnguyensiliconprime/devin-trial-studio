@@ -72,6 +72,14 @@ class AuthToken(models.Model):
         return f"AuthToken({self.user_id})"
 
 
+class CalendarToken(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    key_hash = models.CharField(max_length=64, unique=True)
+
+    def __str__(self):
+        return f"CalendarToken({self.user_id})"
+
+
 class OneTimeToken(models.Model):
     """Single-use link token for password reset and instructor invites."""
 
