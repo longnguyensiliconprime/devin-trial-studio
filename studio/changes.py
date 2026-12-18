@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from accounts.models import User
-from bookings.models import Booking, ScheduleChangeGrace, WaitlistEntry
+from bookings.models import RESERVED_BOOKING_STATUSES, Booking, ScheduleChangeGrace, WaitlistEntry
 from core import clock
 from core.emails import send_email
 from studio.models import StudioClass
@@ -16,36 +16,37 @@ def record_change(before: StudioClass, after: StudioClass, now) -> list:
     if not (instructor_changed or time_changed):
         return []
 
-    recipient_ids = set(
-        after.bookings.filter(status=Booking.Status.BOOKED).values_list("user_id", flat=True)
-    )
-    recipient_ids.update(
+    grace_recipient_ids = set(
         after.waitlist_entries.filter(status=WaitlistEntry.Status.WAITING).values_list(
             "user_id", flat=True
         )
     )
+    recipient_ids = grace_recipient_ids.copy()
+    for user_id, status in after.bookings.filter(status__in=RESERVED_BOOKING_STATUSES).values_list(
+        "user_id", "status"
+    ):
+        recipient_ids.add(user_id)
+        if status == Booking.Status.BOOKED:
+            grace_recipient_ids.add(user_id)
     if not recipient_ids:
         return []
 
     free_cancel_until = None
-    if abs(after.starts_at - before.starts_at) > START_CHANGE_THRESHOLD:
+    if grace_recipient_ids and abs(after.starts_at - before.starts_at) > START_CHANGE_THRESHOLD:
         free_cancel_until = now + FREE_CANCEL_WINDOW
         ScheduleChangeGrace.objects.bulk_create(
             [
                 ScheduleChangeGrace(
                     user_id=user_id, studio_class=after, free_cancel_until=free_cancel_until
                 )
-                for user_id in recipient_ids
+                for user_id in grace_recipient_ids
             ],
             update_conflicts=True,
             update_fields=["free_cancel_until"],
             unique_fields=["studio_class", "user"],
         )
 
-    ctx = {
-        "cls": after,
-        "free_cancel_until": clock.format_vi(free_cancel_until) if free_cancel_until else None,
-    }
+    ctx = {"cls": after}
     if instructor_changed:
         ctx.update(
             instructor_changed=True,
@@ -60,7 +61,19 @@ def record_change(before: StudioClass, after: StudioClass, now) -> list:
             old_end=clock.format_vi(before.ends_at),
             new_end=clock.format_vi(after.ends_at),
         )
-    return [(user, {**ctx, "user": user}) for user in User.objects.filter(pk__in=recipient_ids)]
+
+    deadline = clock.format_vi(free_cancel_until) if free_cancel_until else None
+    return [
+        (
+            user,
+            {
+                **ctx,
+                "user": user,
+                "free_cancel_until": deadline if user.pk in grace_recipient_ids else None,
+            },
+        )
+        for user in User.objects.filter(pk__in=recipient_ids)
+    ]
 
 
 def send_change_emails(emails) -> None:

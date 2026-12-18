@@ -179,3 +179,36 @@ def test_duration_change_shows_new_end(auth, mailoutbox, make_class, make_user):
     )
     new_end = c.starts_at + timedelta(minutes=45)
     assert f"{clock.format_vi(c.ends_at)} → {clock.format_vi(new_end)}" in mailoutbox[0].body
+
+
+@pytest.mark.parametrize("status", [Booking.Status.ATTENDED, Booking.Status.NO_SHOW])
+def test_members_with_marked_attendance_get_reschedule_notice(
+    auth, grant_credits, mailoutbox, make_class, set_now, status
+):
+    now = datetime(2030, 3, 14, tzinfo=UTC)
+    set_now(now)
+    admin, member = auth("admin"), auth("member")
+    c = make_class(starts_at=now + timedelta(minutes=10))
+    grant_credits(member.user, c.credit_cost)
+    booking = member.post(f"/api/classes/{c.id}/bookings")
+    assert booking.status_code == 201
+    booking_id = booking.json()["id"]
+    attendance = admin.put(
+        f"/api/instructor/classes/{c.id}/attendance",
+        {"bookingId": booking_id, "status": status},
+    )
+    assert attendance.status_code == 200
+    mailoutbox.clear()
+
+    new_start = c.starts_at + timedelta(hours=3)
+    response = admin.patch(f"/api/admin/classes/{c.id}", {"startsAt": clock.iso(new_start)})
+    assert response.status_code == 200
+    (notice,) = mailoutbox
+    assert notice.to == [member.user.email]
+    assert notice.subject == "Lớp học có thay đổi"
+    assert f"{clock.format_vi(c.starts_at)} → {clock.format_vi(new_start)}" in notice.body
+    assert "hoàn lại toàn bộ" not in notice.body
+
+    cancellation = member.delete(f"/api/bookings/{booking_id}")
+    assert cancellation.status_code == 409
+    assert cancellation.json()["error"]["code"] == "BOOKING_NOT_ACTIVE"

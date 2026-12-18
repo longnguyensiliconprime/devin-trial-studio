@@ -4,6 +4,8 @@ This feature extends [the cancellation policy](f2-policy.md) (issue #11).
 
 - When an admin changes the instructor or class time, members with a current booking or
   waitlist entry receive “Lớp học có thay đổi”, showing the old and new values.
+  Bookings already marked `attended` or `no_show` still receive the notice but cannot
+  be cancelled.
 - Moving the start more than 60 minutes earlier or later gives those members 48 hours
   from the edit to cancel an active booking for a full refund, regardless of the usual tiers.
   The booking must still be cancelled before the class starts. The window also applies if

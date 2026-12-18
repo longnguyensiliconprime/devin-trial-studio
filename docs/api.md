@@ -102,8 +102,9 @@ Example response when the instructor is already teaching at that time, **409 Con
 ### PATCH /api/admin/classes/{id}
 
 Admin only. Edits a class. Changing the instructor or time emails booked and waitlisted
-members. A start-time move greater than 60 minutes opens the 48-hour refund window for
-those members. An overlapping instructor assignment returns the same
+members, including members whose bookings are marked `attended` or `no_show`.
+A start-time move greater than 60 minutes opens the 48-hour refund window for active
+bookings and waitlist entries. An overlapping instructor assignment returns the same
 409 `INSTRUCTOR_CONFLICT` as creation.
 
 Request:
