@@ -9,7 +9,7 @@ from bookings.views import line_json
 from core import clock
 from core.errors import ApiError
 from core.permissions import IsAdmin, IsInstructor
-from studio import services
+from studio import series, services
 from studio.models import StudioClass
 from studio.serializers import ClassInputSerializer, class_json
 
@@ -55,11 +55,26 @@ def admin_class_detail(request, class_id):
     if request.method == "PATCH":
         serializer = ClassInputSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        services.update_class(class_id, serializer.validated_data)
+        scope = request.query_params.get("scope", "one")
+        if scope == "one":
+            services.update_class(class_id, serializer.validated_data)
+        elif scope == "future":
+            series.update_future(class_id, serializer.validated_data)
+        else:
+            raise ApiError(
+                422, "VALIDATION_ERROR", "Dữ liệu không hợp lệ.", {"scope": "one|future"}
+            )
     elif request.method == "DELETE":
         services.delete_class(class_id)
         return Response({"status": "deleted"})
     return Response(class_json(_get_class(class_id)))
+
+
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+def admin_series(request):
+    template, classes = series.create_series(validated(series.SeriesInputSerializer, request))
+    return Response({"id": template.id, "classIds": [c.id for c in classes]}, status=201)
 
 
 @api_view(["POST"])
