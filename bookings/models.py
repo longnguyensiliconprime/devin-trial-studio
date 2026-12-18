@@ -16,6 +16,9 @@ class Booking(models.Model):
         MEMBER = "member"
         CLASS_CANCELLED = "class_cancelled"
 
+    class RefundReason(models.TextChoices):
+        SCHEDULE_CHANGED = "SCHEDULE_CHANGED"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="bookings"
     )
@@ -26,6 +29,7 @@ class Booking(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=20, choices=CancelReason.choices, blank=True)
     refunded_credits = models.PositiveIntegerField(default=0)
+    refund_reason = models.CharField(max_length=20, choices=RefundReason.choices, blank=True)
     reminder_sent_at = models.DateTimeField(null=True, blank=True)
     attendance_marked_at = models.DateTimeField(null=True, blank=True)
     attendance_marked_by = models.ForeignKey(
@@ -54,6 +58,22 @@ RESERVED_BOOKING_STATUSES = (
     Booking.Status.ATTENDED,
     Booking.Status.NO_SHOW,
 )
+
+
+class ScheduleChangeGrace(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    studio_class = models.ForeignKey(StudioClass, on_delete=models.CASCADE)
+    free_cancel_until = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["studio_class", "user"], name="one_schedule_change_grace_per_member_class"
+            )
+        ]
+
+    def __str__(self):
+        return f"ScheduleChangeGrace({self.user_id} -> {self.studio_class_id})"
 
 
 class MemberSuspension(models.Model):

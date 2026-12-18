@@ -1,3 +1,4 @@
+from copy import copy
 from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
@@ -6,6 +7,7 @@ from django.db.models import Count, Q
 from bookings.models import RESERVED_BOOKING_STATUSES
 from core import clock
 from core.errors import ApiError
+from studio import changes, conflicts
 from studio.models import StudioClass
 from studio.serializers import FIELD_MAP
 
@@ -65,7 +67,11 @@ def classes_between(start: date, end: date):
 
 
 def create_class(data: dict) -> StudioClass:
-    return StudioClass.objects.create(**{FIELD_MAP[k]: v for k, v in data.items()})
+    with transaction.atomic():
+        c = StudioClass(**{FIELD_MAP[k]: v for k, v in data.items()})
+        conflicts.check_instructor_overlap(c.instructor_id, c.starts_at, c.duration_minutes)
+        c.save()
+    return c
 
 
 def update_class(class_id: int, data: dict) -> StudioClass:
@@ -88,13 +94,24 @@ def update_class(class_id: int, data: dict) -> StudioClass:
                 "Dữ liệu không hợp lệ.",
                 {"capacity": f"Đã có {booked + offered} người đặt hoặc đang giữ chỗ."},
             )
-        old_capacity = c.capacity
+        before = copy(c)
         for key, value in data.items():
             setattr(c, FIELD_MAP[key], value)
+        if (c.instructor_id, c.starts_at, c.duration_minutes) != (
+            before.instructor_id,
+            before.starts_at,
+            before.duration_minutes,
+        ):
+            conflicts.check_instructor_overlap(
+                c.instructor_id, c.starts_at, c.duration_minutes, exclude_class_id=c.id
+            )
         c.save()
+        now = clock.now()
+        change_emails = changes.record_change(before, c, now)
         promoted_emails = []
-        if "capacity" in data and data["capacity"] > old_capacity:
-            promoted_emails = waitlist.promote(c, clock.now())
+        if c.capacity > before.capacity:
+            promoted_emails = waitlist.promote(c, now)
+    changes.send_change_emails(change_emails)
     waitlist.send_all(promoted_emails)
     return c
 

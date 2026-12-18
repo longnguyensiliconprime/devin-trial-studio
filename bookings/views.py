@@ -33,7 +33,11 @@ def book(request, class_id):
 @api_view(["DELETE"])
 @permission_classes([IsMember])
 def cancel(request, booking_id):
-    return Response(booking_json(services.cancel_booking(request.user, booking_id)))
+    booking = services.cancel_booking(request.user, booking_id)
+    data = booking_json(booking)
+    if booking.refund_reason:
+        data["refundReason"] = booking.refund_reason
+    return Response(data)
 
 
 @api_view(["GET"])

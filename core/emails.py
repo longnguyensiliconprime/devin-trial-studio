@@ -15,6 +15,7 @@ SUBJECTS = {
     "booking_confirmed": "Xác nhận đặt lớp",
     "booking_cancelled": "Đã hủy đặt lớp",
     "class_cancelled": "Lớp học đã bị hủy",
+    "class_changed": "Lớp học có thay đổi",
     "reminder": "Nhắc lịch: lớp học ngày mai",
     "waitlist_promoted": "Bạn đã có chỗ trong lớp",
     "waitlist_insufficient_credits": "Không đủ credit để nhận chỗ",
