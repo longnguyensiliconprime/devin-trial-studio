@@ -98,6 +98,31 @@ def test_calendar_lists_only_members_uncancelled_bookings(auth, api, make_class,
     assert api.get(_rotate(member)).content == response.content
 
 
+def test_calendar_timestamp_advances_after_reschedule(
+    auth, api, make_class, grant_credits, set_now
+):
+    member = auth("member")
+    admin = auth("admin")
+    now = datetime(2027, 1, 9, 7, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+    set_now(now)
+    c = make_class()
+    grant_credits(member.user, c.credit_cost)
+    booking = member.post(f"/api/classes/{c.id}/bookings")
+    assert booking.status_code == 201
+    uid = f"UID:booking-{booking.json()['id']}@studio.local"
+    feed_path = _rotate(member)
+    initial = api.get(feed_path).content.decode().splitlines()
+    assert {uid, "DTSTAMP:20270109T000000Z", "DTSTART:20270111T000000Z"} <= set(initial)
+
+    set_now(now + timedelta(hours=1))
+    new_start = c.starts_at + timedelta(hours=3)
+    updated = admin.patch(f"/api/admin/classes/{c.id}", {"startsAt": new_start.isoformat()})
+    assert updated.status_code == 200
+    rescheduled = api.get(feed_path).content.decode().splitlines()
+    assert {uid, "DTSTAMP:20270109T010000Z", "DTSTART:20270111T030000Z"} <= set(rescheduled)
+    assert "DTSTAMP:20270109T000000Z" not in rescheduled
+
+
 def _assert_confirmation_matches_feed(member, api, booking_id):
     [message] = [
         item
@@ -111,7 +136,10 @@ def _assert_confirmation_matches_feed(member, api, booking_id):
     assert api.get(_rotate(member)).content == data.encode()
 
 
-def test_booking_confirmation_attachment_matches_feed(auth, api, make_class, grant_credits):
+def test_booking_confirmation_attachment_matches_feed(
+    auth, api, make_class, grant_credits, set_now
+):
+    set_now(clock.now())
     member = auth("member")
     c = make_class()
     grant_credits(member.user, c.credit_cost)
@@ -126,8 +154,9 @@ def test_booking_confirmation_attachment_matches_feed(auth, api, make_class, gra
 
 @pytest.mark.parametrize("accept_offer", [False, True])
 def test_waitlist_confirmation_attachment_matches_feed(
-    auth, api, make_class, grant_credits, accept_offer
+    auth, api, make_class, grant_credits, set_now, accept_offer
 ):
+    set_now(clock.now())
     owner = auth("member")
     waiting = auth("member")
     starts_in = timedelta(hours=1) if accept_offer else timedelta(days=2)

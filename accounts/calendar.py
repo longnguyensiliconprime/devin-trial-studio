@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from accounts.models import CalendarToken, Role, hash_token, new_raw_token
 from bookings.models import RESERVED_BOOKING_STATUSES, Booking
+from core import clock
 from core.permissions import IsMember
 from studio.models import StudioClass
 
@@ -45,7 +46,8 @@ def _fold_line(line):
     return "\r\n ".join(chunks)
 
 
-def render_calendar(bookings):
+def render_calendar(bookings, *, generated_at):
+    stamp = _utc_stamp(generated_at)
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Studio Booking//Calendar//EN"]
     for booking in bookings:
         c = booking.studio_class
@@ -53,7 +55,7 @@ def render_calendar(bookings):
             [
                 "BEGIN:VEVENT",
                 f"UID:booking-{booking.pk}@studio.local",
-                f"DTSTAMP:{_utc_stamp(booking.created_at)}",
+                f"DTSTAMP:{stamp}",
                 f"DTSTART:{_utc_stamp(c.starts_at)}",
                 f"DTEND:{_utc_stamp(c.ends_at)}",
                 f"SUMMARY:{_escape_text(c.title)}",
@@ -66,7 +68,13 @@ def render_calendar(bookings):
 
 
 def booking_attachments(booking):
-    return [("booking.ics", render_calendar([booking]), CALENDAR_MIME_TYPE)]
+    return [
+        (
+            "booking.ics",
+            render_calendar([booking], generated_at=booking.created_at),
+            CALENDAR_MIME_TYPE,
+        )
+    ]
 
 
 @never_cache
@@ -103,5 +111,6 @@ def calendar_feed(request, token):
         .order_by("studio_class__starts_at", "id")
     )
     return HttpResponse(
-        render_calendar(bookings), content_type=f"{CALENDAR_MIME_TYPE}; charset=utf-8"
+        render_calendar(bookings, generated_at=clock.now()),
+        content_type=f"{CALENDAR_MIME_TYPE}; charset=utf-8",
     )
