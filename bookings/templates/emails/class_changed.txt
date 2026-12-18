@@ -1,0 +1,11 @@
+Xin chào {{ user.full_name }},
+
+Lớp {{ cls.title }} có thay đổi.
+{% if instructor_changed %}Giảng viên: {{ old_instructor }} → {{ new_instructor }}
+{% endif %}{% if time_changed %}Bắt đầu: {{ old_start }} → {{ new_start }}
+Kết thúc: {{ old_end }} → {{ new_end }}
+{% endif %}{% if free_cancel_until %}
+Bạn có thể hủy lượt đặt và được hoàn lại toàn bộ số buổi trước {{ free_cancel_until }}, nếu lớp chưa bắt đầu.
+{% endif %}
+Xem lịch của bạn tại {{ app_base_url }}/me
+Studio

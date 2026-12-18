@@ -5,7 +5,13 @@ from django.db import transaction
 from accounts.models import Role, User
 from billing import credits
 from billing.models import LedgerEntry
-from bookings.models import RESERVED_BOOKING_STATUSES, Booking, MemberSuspension, WaitlistEntry
+from bookings.models import (
+    RESERVED_BOOKING_STATUSES,
+    Booking,
+    MemberSuspension,
+    ScheduleChangeGrace,
+    WaitlistEntry,
+)
 from core import clock
 from core.emails import send_email
 from core.errors import ApiError
@@ -62,6 +68,14 @@ def cancellation_refund(credits_paid: int, starts_at, now) -> int:
     if notice >= PARTIAL_REFUND_NOTICE:
         return credits_paid // 2
     return 0
+
+
+def booking_cancellation_refund(booking: Booking, c: StudioClass, now) -> tuple[int, str]:
+    if ScheduleChangeGrace.objects.filter(
+        user_id=booking.user_id, studio_class=c, free_cancel_until__gt=now
+    ).exists():
+        return booking.credits_paid, Booking.RefundReason.SCHEDULE_CHANGED
+    return cancellation_refund(booking.credits_paid, c.starts_at, now), ""
 
 
 def cancellation_refund_note(refund: int, credits_paid: int, starts_at, now) -> str:
@@ -131,7 +145,7 @@ def cancel_booking(user, booking_id: int, expected_refund: int | None = None) ->
             raise ApiError(409, "BOOKING_NOT_ACTIVE", "Lượt đặt này không còn hiệu lực.")
         if c.starts_at <= now:
             raise ApiError(409, "CLASS_STARTED", "Lớp đã bắt đầu, không thể hủy.")
-        refund = cancellation_refund(booking.credits_paid, c.starts_at, now)
+        refund, refund_reason = booking_cancellation_refund(booking, c, now)
         if expected_refund is not None and refund < expected_refund:
             raise ApiError(
                 409,
@@ -147,7 +161,12 @@ def cancel_booking(user, booking_id: int, expected_refund: int | None = None) ->
         booking.cancelled_at = now
         booking.cancel_reason = Booking.CancelReason.MEMBER
         booking.refunded_credits = refund
-        booking.save(update_fields=["status", "cancelled_at", "cancel_reason", "refunded_credits"])
+        booking.refund_reason = refund_reason
+        booking.save(
+            update_fields=[
+                "status", "cancelled_at", "cancel_reason", "refunded_credits", "refund_reason"
+            ]
+        )
         from bookings import waitlist
 
         promoted_emails = waitlist.promote(c, now, lock_user_ids=[user.id])

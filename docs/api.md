@@ -1,3 +1,5 @@
+# Studio Booking API
+
 ## F3-A: Recurring classes
 
 ### POST /api/admin/series
@@ -71,6 +73,108 @@ duration, capacity, or credit cost, the entire request is rejected. Bookings wit
     "code": "SERIES_EDIT_CONFLICT",
     "message": "Một số lớp trong chuỗi đã có lượt đặt.",
     "conflictingClassIds": [43]
+  }
+}
+```
+
+## F3-B: Changes to a booked class
+
+### POST /api/admin/classes
+
+Admin only. Creates a class (201) unless its time overlaps another scheduled class for
+that instructor. Classes can meet at their start/end boundary.
+
+Request:
+
+```http
+POST /api/admin/classes
+Content-Type: application/json
+
+{"title":"Yoga sáng","instructorId":7,"startsAt":"2030-03-14T07:00:00+07:00","durationMinutes":60,"capacity":12,"creditCost":2}
+```
+
+Example response when the instructor is already teaching at that time, **409 Conflict**:
+
+```json
+{"error":{"code":"INSTRUCTOR_CONFLICT","message":"Giảng viên đã có lớp trùng giờ."}}
+```
+
+### PATCH /api/admin/classes/{id}
+
+Admin only. Edits a class. Changing the instructor or time emails booked and waitlisted
+members. A start-time move greater than 60 minutes opens the 48-hour refund window for
+those members. An overlapping instructor assignment returns the same
+409 `INSTRUCTOR_CONFLICT` as creation.
+
+Request:
+
+```http
+PATCH /api/admin/classes/42
+Content-Type: application/json
+
+{"startsAt":"2030-03-14T09:00:00+07:00"}
+```
+
+Example response, **200 OK**:
+
+```json
+{
+  "id": 42,
+  "title": "Yoga sáng",
+  "description": "",
+  "instructorId": 7,
+  "instructor": {"id": 7, "fullName": "Nguyễn An"},
+  "startsAt": "2030-03-14T09:00:00+07:00",
+  "endsAt": "2030-03-14T10:00:00+07:00",
+  "durationMinutes": 60,
+  "capacity": 12,
+  "creditCost": 2,
+  "bookedCount": 1,
+  "spotsLeft": 11,
+  "status": "scheduled"
+}
+```
+
+### DELETE /api/bookings/{id}
+
+Member only; the member must own the booking. Cancelling before the new start time and
+within the schedule-change refund window returns all credits paid. `refundReason` is
+omitted when the standard refund tiers apply.
+
+Request (no body):
+
+```http
+DELETE /api/bookings/93
+```
+
+Example response for a schedule-change refund, **200 OK**:
+
+```json
+{
+  "id": 93,
+  "status": "cancelled",
+  "creditsPaid": 2,
+  "refundedCredits": 2,
+  "createdAt": "2030-03-12T07:00:00+07:00",
+  "cancelledAt": "2030-03-14T08:00:00+07:00",
+  "cancelReason": "member",
+  "refundReason": "SCHEDULE_CHANGED",
+  "attendanceMarkedAt": null,
+  "classId": 42,
+  "class": {
+    "id": 42,
+    "title": "Yoga sáng",
+    "description": "",
+    "instructorId": 7,
+    "instructor": {"id": 7, "fullName": "Nguyễn An"},
+    "startsAt": "2030-03-14T09:00:00+07:00",
+    "endsAt": "2030-03-14T10:00:00+07:00",
+    "durationMinutes": 60,
+    "capacity": 12,
+    "creditCost": 2,
+    "bookedCount": 0,
+    "spotsLeft": 12,
+    "status": "scheduled"
   }
 }
 ```

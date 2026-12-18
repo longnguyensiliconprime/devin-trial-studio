@@ -263,9 +263,7 @@ def cancel_confirmation_context(booking, now):
     return {
         "booking": booking,
         "when": clock.format_vi(booking.studio_class.starts_at),
-        "refund": bookings.cancellation_refund(
-            booking.credits_paid, booking.studio_class.starts_at, now
-        ),
+        "refund": bookings.booking_cancellation_refund(booking, booking.studio_class, now)[0],
     }
 
 
@@ -350,10 +348,15 @@ def admin_page(request):
             form = class_form_values(request.POST)
             serializer = ClassInputSerializer(data=form)
             if serializer.is_valid():
-                c = studio.create_class(serializer.validated_data)
-                messages.success(request, f"Đã tạo lớp {c.title}.")
-                return redirect("/admin")
-            messages.error(request, errors_text(serializer.errors))
+                try:
+                    c = studio.create_class(serializer.validated_data)
+                except ApiError as exc:
+                    messages.error(request, exc.message)
+                else:
+                    messages.success(request, f"Đã tạo lớp {c.title}.")
+                    return redirect("/admin")
+            else:
+                messages.error(request, errors_text(serializer.errors))
         elif action == "create_pack":
             pack_form = {
                 k: request.POST.get(k, "").strip() for k in ("name", "credits", "priceVnd")
